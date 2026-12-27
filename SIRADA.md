@@ -17,7 +17,7 @@ Harita sahibinin iş listesi. Artan kota olduğunda "haydi Çanakkale'yi ekle" y
 - [x] Eğimli arazide binalar gömülmüyor: taş temel ve bodrum kat
 - [x] Büyük binalarda ev süsü yok, hanların avluları açık
 - [x] Araba ve yürüyüşte suya girilmiyor (deneme: `node tools/water-test.mjs`)
-- [ ] Hızlı giderken yeni hücre yüklenince yaşanan kısa takılma
+- [x] Hızlı giderken yaşanan takılma: hücreler arka planda (`src/worker.js`) hazırlanıyor
 - [ ] Tarla ve zemin dokusu, sokak lambaları
 - [x] Canlı su (water.js dalgaları): deniz, göl, nehir
 - [ ] Diğer köprü ve viyadükler: şu an yol zemini izliyor. Osmangazi Köprüsü ilk aday

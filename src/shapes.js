@@ -92,15 +92,9 @@ export class Builder {
       for (let s = 0; s + 4 <= L; s += 12) for (const l of [-1, 1]) { const x = (l * (h - 0.9)) / 3; quad(at(x - 0.09, s / L), at(x - 0.09, (s + 4) / L), at(x + 0.09, (s + 4) / L), at(x + 0.09, s / L), mark, 0, 1, 0); }
     }
   }
-  geometry() {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.p), 3));
-    g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(this.n), 3));
-    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(this.c), 3));
-    g.setAttribute('win', new THREE.BufferAttribute(new Float32Array(this.w), 4));
-    g.setAttribute('face', new THREE.BufferAttribute(new Uint8Array(this.f), 1)); this.f = null;
-    this.p = { length: this.p.length }; this.n = this.c = this.w = null;
-    return g;
+  arrays() {
+    const o = { position: new Float32Array(this.p), normal: new Float32Array(this.n), color: new Float32Array(this.c), win: new Float32Array(this.w), face: new Uint8Array(this.f) };
+    this.p = { length: this.p.length }; this.n = this.c = this.w = this.f = null; return o;
   }
 }
 // Smallest rectangle around a ring, tried along its own edges

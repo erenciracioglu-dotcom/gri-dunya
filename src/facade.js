@@ -3,7 +3,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-export const SHOP = 1, BALCONY = 2, TILES = 4, METAL = 8, FLAT = 16; // one number per vertex says what a surface is
 export const night = { value: 0 };
 export const buildingMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0 });
 buildingMaterial.onBeforeCompile = s => {

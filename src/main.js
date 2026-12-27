@@ -107,6 +107,15 @@ function cover() {
   }
   p.needsUpdate = true;
 }
+// New pieces come onto the screen one per frame: first the shaders and the picture go to the graphics card, a frame later the piece appears.
+const line = []; let lastArrival = 0;
+const arrive = (c, show) => { line.push([c, show]); touch(); };
+function admit() {
+  const n = line[0]; if (!n || flight) return; const [c, show] = n;
+  if (!n[2]) { n[2] = 1; renderer.compileAsync(c.group, camera, scene).catch(() => {}).then(() => { n[2] = 2; }); return; }
+  if (n[2] === 1) return; if (n[2] === 2) { for (const m of c.maps) renderer.initTexture(m); n[2] = 3; return; }
+  line.shift(); show(); touch();
+}
 // Is moving water in sight? Checked a few times a second; without any, the map only draws when something changes.
 const calm = matchMedia('(prefers-reduced-motion: reduce)'), fr = new THREE.Frustum(), fm4 = new THREE.Matrix4(), bx = new THREE.Box3();
 let waving = false, waveAt = 0, waveT = 20;
@@ -114,7 +123,8 @@ function lookForWater(alt) {
   waving = false; if (calm.matches || alt > 5000) return; fr.setFromProjectionMatrix(fm4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
   for (const c of live.values()) if (c.watery) { const p = c.group.position; bx.min.set(p.x, -5, p.z); bx.max.set(p.x + O.cm, 900, p.z + O.cm); if (fr.intersectsBox(bx)) { waving = true; return; } }
 }
-let settled = 0;
+let settled = 0, sharpening = false;
+const finer = (c, size) => { sharpening = true; c.sharpen(size, () => { sharpening = false; touch(); }); };
 function stream() {
   if (busy.size || busyFar.size || busyBlock.size || O?.moving) settled = performance.now();
   if (mode !== 'city' || !O?.mesh) return;
@@ -134,7 +144,7 @@ function stream() {
   far.sort((a, b) => a[0] - b[0]);
   for (const [, k, x, y] of far.slice(0, Math.max(0, 6 - busyFar.size))) {
     busyFar.add(k); const o = O;
-    farCell(x, y, index.cells[k], o.cm).then(c => { busyFar.delete(k); if (O !== o || live.has(k)) return c.dispose(); c.group.position.set((x - o.x) * o.cm, 0, (y - o.y) * o.cm); distant.set(k, c); scene.add(c.group); sink(); touch(); }).catch(() => busyFar.delete(k));
+    farCell(x, y, index.cells[k], o.cm).then(c => arrive(c, () => { busyFar.delete(k); if (O !== o || live.has(k)) return c.dispose(); c.group.position.set((x - o.x) * o.cm, 0, (y - o.y) * o.cm); distant.set(k, c); scene.add(c.group); sink(); })).catch(() => busyFar.delete(k));
   }
   for (let y = Math.floor(cy - R); y <= cy + R; y++) for (let x = Math.floor(cx - R); x <= cx + R; x++) {
     const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy), k = x + '-' + y;
@@ -144,16 +154,17 @@ function stream() {
   for (const [k, c] of live) if (Math.hypot(c.x + 0.5 - cx, c.y + 0.5 - cy) > R + 1.6) { drop(k); sink(); touch(); }
   for (const [, k, x, y] of want.slice(0, Math.max(0, 4 - busy.size))) {
     busy.add(k); const o = O;
-    makeCell(x, y, index.cells[k], o.cm).then(c => {
+    makeCell(x, y, index.cells[k], o.cm, Math.hypot(x + 0.5 - cx, y + 0.5 - cy) < 1.5 ? 2048 : 1024).then(c => arrive(c, () => {
       busy.delete(k); if (O !== o) return c.dispose();
-      c.group.position.set((x - o.x) * o.cm, 0, (y - o.y) * o.cm); live.set(k, c); scene.add(c.group); dropFar(k); sink(); shadow = true; touch(); stream();
-    }).catch(e => { busy.delete(k); failed.set(k, (failed.get(k) || 0) + 1); console.warn(k, e.message); });
+      c.group.position.set((x - o.x) * o.cm, 0, (y - o.y) * o.cm); live.set(k, c); scene.add(c.group); dropFar(k); sink(); lateShadow = true; stream();
+    })).catch(e => { busy.delete(k); failed.set(k, (failed.get(k) || 0) + 1); console.warn(k, e.message); });
   }
   $('load').hidden = !busy.size && !busyFar.size && !busyBlock.size; scene.fog.density = 0.000024 * Math.min(1, 5000 / alt); // clearer air the higher you are
   const low = move === 'walk' || move === 'car' || camera.position.y - ground(camera.position.x, camera.position.z) < 260;
-  for (const c of live.values()) if (c.surface(low && Math.hypot(c.x + 0.5 - cx, c.y + 0.5 - cy) < 1.3)) touch();
+  for (const c of live.values()) if (c.surface(low && Math.hypot(c.x + 0.5 - cx, c.y + 0.5 - cy) < 1.3, touch)) touch();
   for (const c of live.values()) if (c.kit(alt < 1500 && Math.hypot(c.x + 0.5 - cx, c.y + 0.5 - cy) < 1.15)) { touch(); shadow = true; }
-  for (const c of live.values()) if (c.sharpen(alt < 1100 && Math.floor(cx) === c.x && Math.floor(cy) === c.y)) touch();
+  if (move === 'map' && !flight && performance.now() - stirred > 700) for (const c of live.values()) if (!sharpening && c.size < 4096 && alt < 1100 && Math.floor(cx) === c.x && Math.floor(cy) === c.y) finer(c, 4096); // the sharpest picture only when the view rests
+  if (!sharpening && !busy.size) for (const c of live.values()) { const d = Math.hypot(c.x + 0.5 - cx, c.y + 0.5 - cy); if (c.size < 2048 && d < 1.5 && alt < 6000) { finer(c, 2048); break; } if (c.size === 4096 && d > 1.2) { finer(c, 2048); break; } }
   lookForWater(alt); plate(cx, cy);
 }
 // Trees around the camera. A few pieces per frame, so planting never holds up the picture.
@@ -161,11 +172,13 @@ const small = matchMedia('(pointer: coarse)').matches; let woodAt = 0, woodMore 
 function plantTrees(now) {
   if (!woodMore && now - woodAt < 250) return; if (!woodMore && woodPos.distanceToSquared(camera.position) < 9 && now - woodAt < 1000) return; woodAt = now; woodPos.copy(camera.position); woodMore = false;
   const p = camera.position, until = performance.now() + (move === 'map' ? 6 : 3), R = small ? 900 : 2000; let changed = false;
-  for (const c of [...live.values()].filter(c => c.wood).sort((a, b) => Math.hypot(a.group.position.x + O.cm / 2 - p.x, a.group.position.z + O.cm / 2 - p.z) - Math.hypot(b.group.position.x + O.cm / 2 - p.x, b.group.position.z + O.cm / 2 - p.z))) { const r = c.wood.update(p.x - c.group.position.x, p.y, p.z - c.group.position.z, R, until); if (r) changed = true; if (r === 'more') woodMore = true; }
-  if (changed) { shadow = true; touch(); }
+  for (const c of [...live.values()].filter(c => c.wood).sort((a, b) => Math.hypot(a.group.position.x + O.cm / 2 - p.x, a.group.position.z + O.cm / 2 - p.z) - Math.hypot(b.group.position.x + O.cm / 2 - p.x, b.group.position.z + O.cm / 2 - p.z))) { const r = c.wood.update(p.x - c.group.position.x, p.y, p.z - c.group.position.z, R, until); if (r && r !== 'wait') changed = true; if (r === 'more' || r === 'wait') woodMore = true; }
+  if (changed) { lateShadow = true; touch(); }
 }
+let lateShadow = false, shadowAt = 0, stirred = 0; const lastCam = new THREE.Vector3(); // shadows of new things may wait a moment, so many arrivals cost one drawing
 let shadow = true, lastShadow = new THREE.Vector4();
 function light() {
+  if (lateShadow && performance.now() - shadowAt > 350) shadow = true; if (shadow) { lateShadow = false; shadowAt = performance.now(); }
   const t = controls.target, d = Math.min(2600, Math.max(160, camera.position.distanceTo(t) * 1.1));
   if (!shadow && Math.hypot(t.x - lastShadow.x, t.z - lastShadow.z) < d * 0.12 && Math.abs(d - lastShadow.w) < d * 0.15) return;
   shadow = false; lastShadow.set(t.x, 0, t.z, d); const y = ground(t.x, t.z), c = sun.shadow.camera;
@@ -224,7 +237,7 @@ const pushAt = (x, z, r) => { const c = cellAt(x, z); return c ? c.streets.push(
 let move = 'map', yaw = 0, pitch = 0, awake = 0, inside = false, flySpeed = 1, carDist = 7.8;
 const P = new THREE.Vector3(), vel = new THREE.Vector3(), car = makeCar(), ride = { v: 0, steer: 0, yaw: 0, cam: 0, lx: 0, ly: 0, y: 0 };
 car.group.visible = false; scene.add(car.group);
-const beam = new THREE.SpotLight('#ffe9c4', 0, 70, 0.62, 0.7, 1.1); beam.position.set(0, 0.75, -1.9); beam.target.position.set(0, 0, -16); car.group.add(beam, beam.target);
+const beam = new THREE.SpotLight('#ffe9c4', 0, 70, 0.62, 0.7, 1.1); beam.position.set(0, 0.75, -1.9); beam.target.position.set(0, 0, -16); const rig = new THREE.Group(); rig.add(beam, beam.target); scene.add(rig); // the headlight is always there, only dark: a light that comes and goes would rebuild every shader
 const wake = () => { awake = performance.now(); touch(); };
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -242,7 +255,7 @@ function setMove(m) {
   if ((m === 'walk' || m === 'car') && move !== 'walk' && move !== 'car') { const t = controls.target; if (wetAt(t.x, t.z, null) && !dryLand(t.x, t.z)) return card(T.moves[m], [T.sea]); }
   const was = move, dir = camera.getWorldDirection(new THREE.Vector3()); move = m; flight = null; vel.set(0, 0, 0); $('card').hidden = true;
   if (was === 'map' || was === 'fly') yaw = Math.atan2(-dir.x, -dir.z); if (was === 'car') yaw = ride.yaw;
-  controls.enabled = m === 'map'; car.group.visible = m === 'car'; $('speed').hidden = m !== 'car'; document.body.dataset.move = m;
+  controls.enabled = m === 'map'; car.group.visible = m === 'car'; if (m !== 'car') beam.intensity = 0; $('speed').hidden = m !== 'car'; document.body.dataset.move = m;
   const t = controls.target;
   if (m === 'fly') { P.copy(camera.position); pitch = was === 'map' ? Math.asin(dir.y) : -0.25; if (was !== 'map') P.y += 25; }
   if (m === 'walk') { const high = was === 'car' ? ride.y : -99; P.set(t.x, 0, t.z); if (was === 'car') { P.x += Math.cos(yaw) * 2; P.z -= Math.sin(yaw) * 2; } for (let i = 0; i < 6; i++) { const q = pushAt(P.x, P.z, 0.45); if (!q) break; P.x += q[0]; P.z += q[1]; } if (wetAt(P.x, P.z, was === 'car' ? high : null)) { const q = dryLand(P.x, P.z); if (q) { P.x = q[0]; P.z = q[1]; } } pitch = 0; P.y = foot(P.x, P.z, high); }
@@ -321,7 +334,7 @@ function drive(dt, f, s) {
   }
   const lift = dk ? 0.02 : onRoad ? 0.13 : 0.02, G = (a, b) => foot(P.x + fx * a - fz * b, P.z + fz * a + fx * b, r.y), hf = G(1.25, 0), hb = G(-1.25, 0), hr = G(0, 0.8), hl = G(0, -0.8);
   P.y = (hf + hb) / 2 + lift; r.y += (P.y - r.y) * Math.min(1, dt * 14); const g = car.group;
-  g.position.set(P.x, r.y, P.z); g.rotation.set(Math.atan2(hf - hb, 2.5), r.yaw, Math.atan2(hr - hl, 1.6)); car.body.rotation.z = r.steer * Math.min(1, Math.abs(r.v) / 12) * 0.09; car.body.rotation.x = (f < 0 && r.v > 1) || brake ? -0.012 * Math.min(1, r.v / 8) : 0.008 * Math.max(0, f);
+  g.position.set(P.x, r.y, P.z); g.rotation.set(Math.atan2(hf - hb, 2.5), r.yaw, Math.atan2(hr - hl, 1.6)); rig.position.copy(g.position); rig.rotation.copy(g.rotation); car.body.rotation.z = r.steer * Math.min(1, Math.abs(r.v) / 12) * 0.09; car.body.rotation.x = (f < 0 && r.v > 1) || brake ? -0.012 * Math.min(1, r.v / 8) : 0.008 * Math.max(0, f);
   for (const w of car.wheels) { w.roll.rotation.x -= (r.v * dt) / 0.32; if (w.front) w.turn.rotation.y = -r.steer; }
   car.tail.emissiveIntensity = (f < 0 && r.v > 0.4) || brake ? 2.4 : dusk ? 0.8 : 0.15; car.lamp.emissiveIntensity = dusk ? 3 : 0.25; beam.intensity = dusk ? 140 : 0;
   if (!drag && Math.abs(r.v) > 1.5) { const e = Math.exp(-dt * 1.6); r.lx *= e; r.ly *= e; }
@@ -423,10 +436,10 @@ renderer.setAnimationLoop(now => {
   }
   if (!O?.mesh) return;
   if (flight) { const k = Math.min(1, (now - flight.t0) / 2600), e = 1 - (1 - k) ** 3; camera.position.lerpVectors(flight.start, flight.end, e); dirty = true; if (k >= 1 || drag || keys.size) flight = null; }
-  steer(dt); plantTrees(now); if (now - awake < 900 || (waving && now - waveAt > 32)) dirty = true; if (!dirty) return; dirty = false; sky.position.copy(camera.position); if (covers && O?.mesh) cover();
+  steer(dt); plantTrees(now); admit(); if (lastCam.distanceToSquared(camera.position) > 0.01) { lastCam.copy(camera.position); stirred = now; } if (lateShadow && now - shadowAt > 350) dirty = true; if (now - awake < 900 || (waving && now - waveAt > 32)) dirty = true; if (!dirty) return; dirty = false; sky.position.copy(camera.position); if (covers && O?.mesh) cover();
   { const alt = camera.position.distanceTo(controls.target), near = alt > 3000 ? alt / 300 : move === 'map' || move === 'fly' ? 1 : 0.3, far = Math.max(90000, alt * 5); if (Math.abs(camera.near / near - 1) > 0.05) { camera.near = near; camera.far = far; camera.updateProjectionMatrix(); sky.scale.setScalar(far / 90000); } }
   if (waving || !waveAt) { waveT += Math.min(0.1, (now - (waveAt || now)) / 1000); waveAt = now; moveWater(renderer, waveT); }
   light(); renderer.render(scene, camera);
 });
 // For the screenshot test
-window.__gd = { get ready() { return (mode === 'globe' && !location.hash) || ((live.size > 2 || (O?.mesh && camera.position.distanceTo(controls.target) > 14000)) && !busy.size && !busyFar.size && !busyBlock.size && !O?.moving && !woodMore && performance.now() - settled > 700); }, get info() { return { mode, cells: live.size, coloured: [...live.values()].filter(c => !c.cell.grey).length, failed: [...failed], calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, setMove, setDusk, touch, keys, P, ride, spawn, camera, ground, world, deckAt, wetAt };
+window.__gd = { get ready() { return (mode === 'globe' && !location.hash) || ((live.size > 2 || (O?.mesh && camera.position.distanceTo(controls.target) > 14000)) && !busy.size && !busyFar.size && !busyBlock.size && !O?.moving && !woodMore && !line.length && !sharpening && performance.now() - settled > 700); }, get info() { return { mode, cells: live.size, coloured: [...live.values()].filter(c => !c.cell.grey).length, failed: [...failed], calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, setMove, setDusk, touch, keys, P, ride, spawn, camera, ground, world, deckAt, wetAt };

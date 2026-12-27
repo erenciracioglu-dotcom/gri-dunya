@@ -10,7 +10,7 @@ class Bins {
 const closest = (px, pz, ax, az, bx, bz) => { const dx = bx - ax, dz = bz - az, l = dx * dx + dz * dz, t = l ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l)) : 0; return [ax + dx * t, az + dz * t]; };
 
 export function streets(cell, cm, k, H) {
-  const walls = new Bins(), roads = new Bins(), all = [];
+  const walls = new Bins(), roads = new Bins(), all = [], solids = [];
   for (const [kind, w, r] of cell.r) {
     if (kind > 1 || w < 35) continue;
     for (let i = 0; i + 3 < r.length; i += 2) {
@@ -20,7 +20,8 @@ export function streets(cell, cm, k, H) {
     }
   }
   return {
-    solid(r) { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (let i = 0; i < r.length; i += 2) { a = Math.min(a, r[i]); c = Math.max(c, r[i]); b = Math.min(b, r[i + 1]); d = Math.max(d, r[i + 1]); } walls.put(a, b, c, d, r); },
+    solids,
+    solid(r) { solids.push(r); let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (let i = 0; i < r.length; i += 2) { a = Math.min(a, r[i]); c = Math.max(c, r[i]); b = Math.min(b, r[i + 1]); d = Math.max(d, r[i + 1]); } walls.put(a, b, c, d, r); },
     // Nearest drivable road: { d distance, x, z, dx, dz direction, hw half width }
     road(px, pz, wide) {
       let best = null;
@@ -73,8 +74,8 @@ export function streets(cell, cm, k, H) {
 // so overlapping pieces can never flicker against each other.
 const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -12, depthWrite: false });
 const COL = ['#77766f', '#8b8982', '#d6c7a6'];
-// Road surfaces as geometry: sharp at eye level, where the painted ground would blur
-export function roadMesh(cell, cm, k, H) {
+// Road surfaces as triangles: sharp at eye level, where the painted ground would blur
+export function roadArrays(cell, cm, k, H) {
   const p = [], c = [], marks = [];
   const quad = (a, b, d, e, col) => { p.push(...a, ...b, ...d, ...a, ...d, ...e); for (let i = 0; i < 6; i++) c.push(...col); };
   const P = (x, z, y) => [x, H(x, z) + y, z];
@@ -92,8 +93,10 @@ export function roadMesh(cell, cm, k, H) {
     }
   }
   for (const m of marks) quad(...m);
-  if (!p.length) return null;
-  const g = new THREE.BufferGeometry(), n = new Float32Array(p.length); for (let i = 1; i < n.length; i += 3) n[i] = 1;
-  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(p), 3)); g.setAttribute('normal', new THREE.BufferAttribute(n, 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(c), 3));
+  return p.length ? { position: new Float32Array(p), color: new Float32Array(c) } : null;
+}
+export function roadMesh(a) {
+  const g = new THREE.BufferGeometry(), n = new Float32Array(a.position.length); for (let i = 1; i < n.length; i += 3) n[i] = 1;
+  g.setAttribute('position', new THREE.BufferAttribute(a.position, 3)); g.setAttribute('normal', new THREE.BufferAttribute(n, 3)); g.setAttribute('color', new THREE.BufferAttribute(a.color, 3));
   const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.renderOrder = 1; return m;
 }

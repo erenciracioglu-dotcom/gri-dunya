@@ -40,6 +40,7 @@ const index = { groups, cells: packed, far, places: [...places.values()].map(({ 
 
 fs.rmSync(DIST, { recursive: true, force: true }); fs.mkdirSync(DIST, { recursive: true });
 await build({ entryPoints: [path.join(ROOT, 'src/main.js')], outfile: path.join(DIST, 'app.js'), bundle: true, minify: true, format: 'esm', target: 'es2022', logLevel: 'warning' });
+await build({ entryPoints: [path.join(ROOT, 'src/worker.js')], outfile: path.join(DIST, 'worker.js'), bundle: true, minify: true, format: 'esm', target: 'es2022', logLevel: 'warning' });
 await build({ entryPoints: [path.join(ROOT, 'src/app.css')], outfile: path.join(DIST, 'app.css'), bundle: true, minify: true, loader: { '.woff2': 'file' }, assetNames: 'fonts/[name]', logLevel: 'warning' });
 fs.copyFileSync(path.join(ROOT, 'src/index.html'), path.join(DIST, 'index.html'));
 fs.cpSync(path.join(ROOT, 'public'), DIST, { recursive: true });

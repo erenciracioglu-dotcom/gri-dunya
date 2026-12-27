@@ -38,6 +38,12 @@ const get = async (url, init = {}) => {
 const log = (...a) => console.log(...a);
 const has = (x, y) => fs.existsSync(path.join(ROOT, 'cells', `${x}-${y}`));
 
+// An old copy of this script makes poorer places (no forests, no courtyards), so it asks for an update first
+{
+  const MAKER = 2, now = await fetch('https://raw.githubusercontent.com/erenciracioglu-dotcom/gri-dunya/main/tools/add.mjs', { signal: AbortSignal.timeout(8000) }).then(r => (r.ok ? r.text() : '')).catch(() => ''), latest = +(now.match(/const MAKER = ([0-9]+)/)?.[1] || 0);
+  if (latest > MAKER) { console.error('This copy of the tools is out of date. Update it first:'); console.error('  git pull https://github.com/erenciracioglu-dotcom/gri-dunya main && npm ci'); process.exit(1); }
+}
+
 // 1. Which cells?
 let lat, lon, cells;
 if (opt('cells') || map) {

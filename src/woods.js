@@ -2,8 +2,9 @@
 // Every cell keeps a small picture of its land; trees are planted from it in 8x8 pieces, only around the camera.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { U, hash } from './geo.js';
+import { hash } from './geo.js';
 import { box2 } from './shapes.js';
+import { rnd, MASK, FOREST, SCRUB, GARDEN } from './floor.js';
 
 const tint = (q, c) => { q = q.index ? q.toNonIndexed() : q; q.deleteAttribute('uv'); q.setAttribute('color', new THREE.BufferAttribute(new Float32Array(q.attributes.position.count * 3).map((_, i) => c[i % 3]), 3)); return q; };
 const rough = (g, up) => { const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const k = 0.85 + 0.3 * hash([p.getX(i), p.getY(i), p.getZ(i)].map(v => v.toFixed(2)).join()); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 1.15 + up, p.getZ(i) * k); } g.computeVertexNormals(); return g; };
@@ -14,36 +15,13 @@ const leafFar = tint(rough(new THREE.IcosahedronGeometry(1.05, 0), 1.4), [1, 1, 
 const pineNear = mergeGeometries([cone(1.12, 1.5, 0.45, 9, 0.88), cone(0.86, 1.35, 1.15, 8), cone(0.56, 1.3, 1.9, 7, 1.12), trunk(1).scale(0.7, 1, 0.7)]), pineFar = cone(1.12, 2.8, 0.35, 6);
 export const treeMat = new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true, vertexColors: true });
 
-const rnd = (x, z, s) => { let h = Math.imul(x | 0, 374761393) ^ Math.imul(z | 0, 668265263) ^ Math.imul(s, 2147483647); h = Math.imul(h ^ (h >>> 13), 1274126177); h = Math.imul(h ^ (h >>> 16), 2246822519); return ((h ^ (h >>> 15)) >>> 0) / 4294967296; };
-const trace = (g, r, s, close) => { g.moveTo(r[0] * s, r[1] * s); for (let i = 2; i < r.length; i += 2) g.lineTo(r[i] * s, r[i + 1] * s); if (close) g.closePath(); };
-const area = (g, rings, s, c) => { g.fillStyle = c; g.beginPath(); for (const r of rings) trace(g, r, s, true); g.fill('evenodd'); };
-const stroke = (g, r, s, w, c) => { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); trace(g, r, s); g.stroke(); };
-let sheet = null;
-const blank = n => { sheet ??= document.createElement('canvas').getContext('2d', { willReadFrequently: true }); sheet.canvas.width = sheet.canvas.height = n; sheet.fillStyle = '#000'; sheet.fillRect(0, 0, n, n); sheet.lineCap = 'butt'; sheet.lineJoin = 'round'; return sheet; };
-
-// (x, z) in metres => is this water? Roads, paths and rails over water count as dry: they are bridges.
-export function shore(cell, cm) {
-  const wet = cell.a.filter(a => a[0] === 7); if (!wet.length && !cell.l.length) return () => false;
-  const N = 1024, s = N / U, m = N / cm, g = blank(N);
-  for (const a of wet) area(g, a.slice(1), s, '#fff');
-  for (const [w, r] of cell.l) stroke(g, r, s, Math.max(1.3, (w / 10) * m), '#fff');
-  for (const [, w, r] of cell.r) stroke(g, r, s, (Math.max(3, w / 10) + 2.4) * m, '#000');
-  const d = g.getImageData(0, 0, N, N).data, bits = new Uint8Array(N * N); for (let i = 0; i < bits.length; i++) bits[i] = d[i * 4] > 127 ? 1 : 0;
-  return (x, z) => x >= 0 && z >= 0 && x < cm && z < cm && bits[Math.floor(z * m) * N + Math.floor(x * m)] === 1;
-}
-
-const FOREST = 1, SCRUB = 2, GARDEN = 3, PART = 8, STEP = 8.5;
-export function woods(cell, cm, k, H) {
+const PART = 8, STEP = 8.5;
+// ask(): promise of the picture from landMask (floor.js), made in the background
+export function woods(cell, cm, k, H, ask) {
   if (cell.grey || !cell.a.some(a => a[0] === 1 || a[0] === 11 || a[0] === 12)) return null;
-  const N = 640, m = N / cm, side = cm / PART, group = new THREE.Group(), parts = new Map(), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), V = new THREE.Vector3(), S = new THREE.Vector3(), C = new THREE.Color();
-  let land = null, rows = null;
+  const N = MASK, m = N / cm, side = cm / PART, group = new THREE.Group(), parts = new Map(), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), V = new THREE.Vector3(), S = new THREE.Vector3(), C = new THREE.Color();
+  let land = null, rows = null, asked = false;
   const survey = () => {
-    const s = N / U, g = blank(N), paint = { 1: '#f00', 11: '#00f', 12: '#0f0' };
-    for (const a of cell.a) if (paint[a[0]]) area(g, a.slice(1), s, paint[a[0]]); else if (a[0] > 6 && a[0] < 11) area(g, a.slice(1), s, '#000'); // satellites see trees inside villages and fields too, those stay
-    for (const [w, r] of cell.l) stroke(g, r, s, (w / 10 + 3) * m, '#000');
-    for (const [kind, w, r] of cell.r) stroke(g, r, s, (w / 10 + (kind === 0 ? 9 : 5)) * m, '#000');
-    g.strokeStyle = '#000'; g.lineWidth = 6 * m; for (const b of cell.b) { area(g, [b[8]], s, '#000'); g.stroke(); }
-    const d = g.getImageData(0, 0, N, N).data; land = new Uint8Array(N * N); for (let i = 0; i < land.length; i++) land[i] = d[i * 4] > 127 ? FOREST : d[i * 4 + 1] > 127 ? SCRUB : d[i * 4 + 2] > 127 ? GARDEN : 0;
     // Orchards stand in rows along their longest side
     rows = new Map();
     for (const a of cell.a) if (a[0] === 11) {
@@ -76,7 +54,7 @@ export function woods(cell, cm, k, H) {
   }
   return {
     group,
-    // Camera position inside this cell, how far trees are drawn, and until when new ones may be planted. True when the picture changed.
+    // Camera position inside this cell, how far trees are drawn, and until when new ones may be planted. Returns true when the picture changed, 'more' when it did and trees are still missing, 'wait' when only the latter.
     update(x, y, z, R, until) {
       let changed = false; const gap = Math.hypot(Math.max(0, -x, x - cm), Math.max(0, -z, z - cm)); if (gap > R * 1.5 && !parts.size) return false;
       const want = [];
@@ -88,19 +66,8 @@ export function woods(cell, cm, k, H) {
         for (const o of p.m) { const g = d < 130 ? o.near : o.far, c = Math.ceil((o.all * Math.round(share * 12)) / 12), s = d < 600; if (o.visible !== on || (on && (o.geometry !== g || o.count !== c || o.castShadow !== s))) { o.visible = on; o.geometry = g; o.count = c; o.castShadow = s; changed = true; } }
       }
       want.sort((a, b) => a[0] - b[0]);
-      for (const [, q, i, j] of want) { if (performance.now() > until) return 'more'; if (!land) survey(); parts.set(q, plant(i, j)); changed = 'more'; }
+      for (const [, q, i, j] of want) { const rest = changed ? 'more' : 'wait'; if (performance.now() > until) return rest; if (!land) { if (!asked) { asked = true; ask().then(l => { land = l; }).catch(() => {}); } return rest; } if (!rows) survey(); parts.set(q, plant(i, j)); changed = 'more'; }
       return changed;
     }
   };
-}
-
-// Ground under the trees: seen from far away the wood is only this picture
-let floor = null;
-export function forestFloor(g, m) {
-  if (m < 0.5) return null;
-  if (!floor) {
-    floor = document.createElement('canvas'); floor.width = floor.height = 256; const c = floor.getContext('2d'); c.fillStyle = '#61734f'; c.fillRect(0, 0, 256, 256); // 128 m
-    for (let i = 0; i < 420; i++) { const x = rnd(i, 1, 1) * 256, y = rnd(i, 1, 2) * 256, r = 5 + rnd(i, 1, 3) * 6, t = rnd(i, 1, 4); for (const [a, b, col] of [[2.5, 2, '#46563b80'], [0, 0, `hsl(${84 + t * 18} ${18 + t * 4}% ${34 + t * 11}%)`]]) for (const u of [-256, 0, 256]) for (const v of [-256, 0, 256]) { c.fillStyle = col; c.beginPath(); c.arc(x + a + u, y + b + v, r, 0, 7); c.fill(); } }
-  }
-  const p = g.createPattern(floor, 'repeat'); p.setTransform(new DOMMatrix().scale(m / 2)); return p;
 }

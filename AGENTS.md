@@ -29,7 +29,7 @@ The script already takes care of the lessons learned so far, so you do not need 
 
 ## Steps
 
-1. You need Node 22 or newer. If you will open a pull request, fork first and clone the fork. Then `npm ci`.
+1. You need Node 22 or newer. If you will open a pull request, fork first and clone the fork. If a fork or clone already exists, bring it up to date (`git pull https://github.com/erenciracioglu-dotcom/gri-dunya main`). Then `npm ci`.
 2. Ask the person for the place and the name or nickname to credit, if they did not say. Check that it is still grey: `cells/` holds everything that is taken.
 3. Generate the base:
    `node tools/add.mjs "Place, Region, Country" --name "Place" --by "nickname"`

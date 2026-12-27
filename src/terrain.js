@@ -41,12 +41,14 @@ export async function heightGrid(x0, y0, w, S, z) {
     for (let q = -1; q < 2; q++) for (let p = -1; p < 2; p++) s += bil(x + p * 1.2, y + q * 1.2);
     g[j * (S + 1) + i] = s / 9;
   }
-  // u, v in 0..1, on the same triangles the mesh uses
-  const height = (u, v) => {
+  return { S, g, height: slope(S, g) };
+}
+// Height at u, v in 0..1, on the same triangles the mesh uses
+export function slope(S, g) {
+  return (u, v) => {
     u = Math.min(Math.max(u, 0), 1) * S; v = Math.min(Math.max(v, 0), 1) * S;
     const i = Math.min(Math.floor(u), S - 1), j = Math.min(Math.floor(v), S - 1), f = u - i, h = v - j, k = j * (S + 1) + i;
     const A = g[k], B = g[k + 1], C = g[k + S + 1], D = g[k + S + 2];
     return f + h <= 1 ? A + (B - A) * f + (C - A) * h : D + (C - D) * (1 - f) + (B - D) * (1 - h);
   };
-  return { S, g, height };
 }
