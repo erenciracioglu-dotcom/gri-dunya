@@ -42,6 +42,7 @@ Bütün dünyanın gerçek 3B haritası, ama gri başlıyor. Bir şehri, mahalle
 ## Licences
 
 - **Map data** (`cells/`): [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). © OpenStreetMap contributors, Overture Maps Foundation. Hand-made models carry their own sources inside the file.
+- **Waves** (`src/waves.js`): from water.js by Eren Çıracıoğlu, MIT.
 - **Code and design:** [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
 - Terrain: [Terrain Tiles](https://github.com/tilezen/joerd/blob/master/docs/attribution.md). Grey tiles: [OpenFreeMap](https://openfreemap.org), © OpenMapTiles. Font: Archivo (OFL).
 

@@ -3,6 +3,7 @@ import { MapControls } from 'three/addons/controls/MapControls.js';
 import { lon2x, lat2y, x2lon, y2lat, cellMeters, U } from './geo.js';
 import { heightGrid } from './terrain.js';
 import { makeCell, farCell, blockMesh, night } from './cell.js';
+import { moveWater, skyColours } from './water.js';
 import { makeCar } from './car.js';
 import { T, lang, setLang } from './text.js';
 
@@ -51,7 +52,7 @@ const sky = new THREE.Mesh(new THREE.SphereGeometry(70000, 32, 16), new THREE.Sh
   side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { lo: { value: scene.fog.color }, hi: { value: new THREE.Color('#9fb9c8') } },
   vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: 'varying vec3 d; uniform vec3 lo, hi; void main(){ gl_FragColor = vec4(mix(lo, hi, smoothstep(0.02, 0.55, normalize(d).y)), 1.0); \n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n }'
-})); sky.frustumCulled = false; scene.add(sky);
+})); sky.frustumCulled = false; scene.add(sky); skyColours(scene.fog.color, sky.material.uniforms.hi.value);
 const hemi = new THREE.HemisphereLight('#e8f0f5', '#b7ad98', 1.5), sun = new THREE.DirectionalLight('#fff1da', 3.1);
 sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6; scene.add(hemi, sun, sun.target);
 const sunDir = new THREE.Vector3();
@@ -106,6 +107,13 @@ function cover() {
   }
   p.needsUpdate = true;
 }
+// Is moving water in sight? Checked a few times a second; without any, the map only draws when something changes.
+const calm = matchMedia('(prefers-reduced-motion: reduce)'), fr = new THREE.Frustum(), fm4 = new THREE.Matrix4(), bx = new THREE.Box3();
+let waving = false, waveAt = 0, waveT = 20;
+function lookForWater(alt) {
+  waving = false; if (calm.matches || alt > 5000) return; fr.setFromProjectionMatrix(fm4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  for (const c of live.values()) if (c.watery) { const p = c.group.position; bx.min.set(p.x, -5, p.z); bx.max.set(p.x + O.cm, 900, p.z + O.cm); if (fr.intersectsBox(bx)) { waving = true; return; } }
+}
 let settled = 0;
 function stream() {
   if (busy.size || busyFar.size || busyBlock.size || O?.moving) settled = performance.now();
@@ -145,7 +153,7 @@ function stream() {
   const low = move === 'walk' || move === 'car' || camera.position.y - ground(camera.position.x, camera.position.z) < 260;
   for (const c of live.values()) if (c.surface(low && Math.hypot(c.x + 0.5 - cx, c.y + 0.5 - cy) < 1.3)) touch();
   for (const c of live.values()) if (c.sharpen(alt < 1100 && Math.floor(cx) === c.x && Math.floor(cy) === c.y)) touch();
-  plate(cx, cy);
+  lookForWater(alt); plate(cx, cy);
 }
 let shadow = true, lastShadow = new THREE.Vector4();
 function light() {
@@ -392,8 +400,9 @@ renderer.setAnimationLoop(now => {
   }
   if (!O?.mesh) return;
   if (flight) { const k = Math.min(1, (now - flight.t0) / 2600), e = 1 - (1 - k) ** 3; camera.position.lerpVectors(flight.start, flight.end, e); dirty = true; if (k >= 1 || drag || keys.size) flight = null; }
-  steer(dt); if (now - awake < 900) dirty = true; if (!dirty) return; dirty = false; sky.position.copy(camera.position); if (covers && O?.mesh) cover();
+  steer(dt); if (now - awake < 900 || (waving && now - waveAt > 32)) dirty = true; if (!dirty) return; dirty = false; sky.position.copy(camera.position); if (covers && O?.mesh) cover();
   { const alt = camera.position.distanceTo(controls.target), near = alt > 3000 ? alt / 300 : move === 'map' || move === 'fly' ? 1 : 0.3, far = Math.max(90000, alt * 5); if (Math.abs(camera.near / near - 1) > 0.05) { camera.near = near; camera.far = far; camera.updateProjectionMatrix(); sky.scale.setScalar(far / 90000); } }
+  if (waving || !waveAt) { waveT += Math.min(0.1, (now - (waveAt || now)) / 1000); waveAt = now; moveWater(renderer, waveT); }
   light(); renderer.render(scene, camera);
 });
 // For the screenshot test

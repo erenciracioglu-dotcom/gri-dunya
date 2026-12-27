@@ -7,6 +7,7 @@ import { U, WALLS, ROOFS, ringArea, hash } from './geo.js';
 import { LAND, ROADC } from './colours.js';
 import { heightGrid } from './terrain.js';
 import { Builder, box2, rgb } from './shapes.js';
+import { wear, flowMap, hasWater } from './water.js';
 import { streets, roadMesh } from './streets.js';
 
 export const night = { value: 0 };
@@ -81,7 +82,7 @@ export async function farCell(x, y, info, cm) {
   const geo = new THREE.PlaneGeometry(cm, cm, 16, 16); geo.rotateX(-Math.PI / 2); geo.translate(cm / 2, 0, cm / 2);
   const p = geo.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, land.g[i]); geo.computeVertexNormals();
   const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
-  const group = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map, roughness: 1 }));
+  const group = new THREE.Mesh(geo, wear(new THREE.MeshStandardMaterial({ map, roughness: 1 }), cm));
   return { x, y, group, dispose() { geo.dispose(); map.dispose(); group.material.dispose(); } };
 }
 
@@ -93,7 +94,7 @@ export async function blockMesh(bx, by, v, small, cm) {
   const p = geo.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, land.g[i]); geo.computeVertexNormals();
   map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
   const mask = new THREE.DataTexture(new Uint8Array(1024), 16, 16);
-  const group = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map, alphaMap: mask, alphaTest: 0.5, roughness: 1 }));
+  const group = new THREE.Mesh(geo, wear(new THREE.MeshStandardMaterial({ map, alphaMap: mask, alphaTest: 0.5, roughness: 1 }), w));
   return { bx, by, small, group, show(f) { const d = mask.image.data; for (let j = 0; j < 16; j++) for (let i = 0; i < 16; i++) d.fill(f(bx * 16 + i, by * 16 + j) ? 255 : 0, ((15 - j) * 16 + i) * 4, ((15 - j) * 16 + i) * 4 + 4); mask.needsUpdate = true; }, dispose() { geo.dispose(); map.dispose(); mask.dispose(); group.material.dispose(); } };
 }
 
@@ -142,7 +143,8 @@ export async function makeCell(x, y, info, cm) {
   const gp = geo.attributes.position; for (let i = 0; i < gp.count; i++) gp.setY(i, land.g[i]);
   geo.computeVertexNormals();
   const tex = size => { const t = new THREE.CanvasTexture(paint(cell, size, cm)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
-  const ground = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex(cell.grey ? 1024 : 2048), roughness: 1 }));
+  const watery = hasWater(cell), flow = watery ? flowMap(cell, U, cm) : null, skin = new THREE.MeshStandardMaterial({ map: tex(cell.grey ? 1024 : 2048), roughness: 1 });
+  const ground = new THREE.Mesh(geo, watery ? wear(skin, cm, true, flow) : skin); // the grey world keeps its flat grey water
   ground.receiveShadow = true; group.add(ground);
   const H = (px, pz) => land.height(px / cm, pz / cm);
   const way = streets(cell, cm, k, H);
@@ -202,7 +204,7 @@ export async function makeCell(x, y, info, cm) {
   }
   let sharp = false, surf;
   return {
-    x, y, group, info, cell, H, mesh, details, decks, ground, streets: way,
+    x, y, group, info, cell, H, mesh, details, decks, ground, watery, streets: way,
     surface(on) { // crisp road surfaces, made the first time someone comes close
       if (on && surf === undefined) { surf = roadMesh(cell, cm, k, H); if (surf) group.add(surf); return true; }
       if (surf && surf.visible !== on) { surf.visible = on; return true; } return false;
@@ -214,7 +216,7 @@ export async function makeCell(x, y, info, cm) {
     pick(face) { const it = B.items.find(i => face >= i[0] && face < i[1]); return it ? it[2] : null; },
     dispose() {
       group.traverse(o => { if (o.isInstancedMesh) o.dispose(); else if (o.geometry) o.geometry.dispose(); });
-      ground.material.map.dispose(); ground.material.dispose();
+      ground.material.map.dispose(); ground.material.dispose(); flow?.dispose();
     }
   };
 }
