@@ -34,7 +34,7 @@ The script already takes care of the lessons learned so far, so you do not need 
    - If Overture stays unreachable, `--osm-only` works with OpenStreetMap alone. Tell the person, because buildings may be missing.
    - Around an exact point: `--at 40.2280,27.2420` · exact cells: `--cells 9431-6188,9432-6188`
    - `--floors N`: how tall ordinary buildings get here. 2–3 for a village or old island town, 5 for a Turkish town, 8–12 for a big-city centre. Look at open photos of the place if unsure.
-   - `--palette anadolu | beyaz | tas | tugla`: plaster with tiled roofs, white, stone, brick.
+   - `--palette anadolu | ege | beyaz | tas | tugla`: coloured plaster with tiled roofs, white walls with tiled roofs (Aegean and Mediterranean towns), white with pale flat-looking roofs, stone, brick.
    - `--max N` cells (default 12, at most 16 per contribution).
    - To try other settings, delete the new `cells/` folders and run it again. Downloads are kept, so the second run takes seconds.
 4. Build and look. `npm run build` must say "Everything passed". Start `npm start` in the background (http://localhost:5188), then take pictures and open them:

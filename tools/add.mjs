@@ -1,7 +1,7 @@
 // Adds a real place to the map:
 //   node tools/add.mjs "Biga, Çanakkale" --name Biga --by eren
 // Options: --max 12 (cells), --radius 3 (cells each way), --floors 5 (tallest guessed
-// building), --palette anadolu|beyaz|tas|tugla, --at lat,lon, --cells x-y,x-y
+// building), --palette anadolu|ege|beyaz|tas|tugla, --at lat,lon, --cells x-y,x-y
 //          --osm-only (skip Overture), --rebuild (map owner only: overwrite own cells)
 import fs from 'node:fs';
 import path from 'node:path';

@@ -24,6 +24,7 @@ export const ROOFS = ['#a35c46', '#93513f', '#ad6e55', '#8f8a84', '#a7a29a', '#7
 export const PALETTES = {
   anadolu: { walls: [0, 0, 1, 1, 2, 3, 4, 6, 7, 12], roofs: [0, 0, 1, 2] },
   beyaz: { walls: [1, 1, 1, 6, 12], roofs: [7, 7, 4] },
+  ege: { walls: [1, 1, 1, 0, 6, 12], roofs: [0, 1, 2, 2] },
   tas: { walls: [8, 9, 11, 12, 0], roofs: [6, 3, 5] },
   tugla: { walls: [10, 10, 4, 8, 11], roofs: [6, 3, 1] }
 };
