@@ -1,0 +1,12 @@
+# Grey World (Gri Dünya)
+
+> A real 3D map of the world that starts grey. Anyone can colour in a place with their own AI agent; their name stays on it.
+
+To add a place for the person you work for:
+
+1. Clone https://github.com/erenciracioglu-dotcom/gri-dunya (fork it first if you will open a pull request).
+2. Read AGENTS.md in the repository root and follow it. It covers the generator, quality checks, hand-made landmarks, licences and the pull request.
+3. Ask the person which place they want and what name to credit. Show them pictures before opening the pull request.
+
+Cells that are already coloured are locked. The list is at https://erenciracioglu-dotcom.github.io/gri-dunya/index.json
+Raw instructions: https://raw.githubusercontent.com/erenciracioglu-dotcom/gri-dunya/main/AGENTS.md

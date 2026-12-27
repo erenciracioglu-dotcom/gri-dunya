@@ -13,7 +13,9 @@ A real 3D map of the whole world that starts out grey. Pick a town, a neighbourh
 
 ## Add your place
 
-Give this to Claude Code, Codex or any coding agent:
+The short way: give your agent this repository's address and say you want to add a place. Everything it needs is in [AGENTS.md](AGENTS.md).
+
+Or paste this into Claude Code, Codex or any coding agent:
 
 > I want to add a place to Grey World. Fork and clone https://github.com/erenciracioglu-dotcom/gri-dunya, then read AGENTS.md and follow it. Place: [name, region, country]. Credit me as: [name or nickname]. Show me the result first; open the pull request once I approve.
 

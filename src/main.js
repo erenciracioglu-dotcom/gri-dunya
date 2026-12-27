@@ -185,7 +185,7 @@ canvas.addEventListener('pointermove', e => {
   if (!drag) return; const dx = e.clientX - drag[0], dy = e.clientY - drag[1]; drag = [e.clientX, e.clientY]; moved += Math.abs(dx) + Math.abs(dy);
   if (mode === 'globe') { gyaw += dx * 0.0016 * (gdist - 1); gpitch = Math.max(-1.4, Math.min(1.4, gpitch + dy * 0.0016 * (gdist - 1))); touch(); }
   else if (move === 'car') { ride.lx -= dx * 0.005; ride.ly = Math.max(-0.2, Math.min(1.1, ride.ly + dy * 0.004)); wake(); }
-  else if (move !== 'map') { yaw += dx * 0.0035; pitch = Math.max(-1.45, Math.min(1.45, pitch + dy * 0.0035)); wake(); }
+  else if (move !== 'map') { const k = e.pointerType === 'touch' ? 0.0035 : -0.0035; yaw += dx * k; pitch = Math.max(-1.45, Math.min(1.45, pitch + dy * k)); wake(); } // mouse: look where it goes; finger: pull the view
 });
 canvas.addEventListener('pointerup', e => { if (drag && moved < 6 && e.button === 0) click(e); drag = null; });
 canvas.addEventListener('pointercancel', () => { drag = null; });
@@ -299,6 +299,8 @@ function contribute() {
   const [lat, lon] = mode === 'city' ? where(controls.target) : [null, null], k = lat == null ? null : Math.floor(lon2x(lon)) + '-' + Math.floor(lat2y(lat)), done = k && index.cells[k];
   $('ask').textContent = T.prompt(REPO, lat == null || done ? null : `${lat.toFixed(4)}, ${lon.toFixed(4)}`, k); $('locked').hidden = !done; $('join').showModal();
 }
+$('repo').textContent = REPO.replace('https://', '');
+$('copyrepo').onclick = async () => { await navigator.clipboard.writeText(REPO); $('copyrepo').textContent = T.copied; setTimeout(() => ($('copyrepo').textContent = T.copyShort), 1600); };
 $('copy').onclick = async () => { await navigator.clipboard.writeText($('ask').textContent); $('copy').textContent = T.copied; setTimeout(() => ($('copy').textContent = T.copy), 1600); };
 function draw() {
   document.documentElement.lang = lang; for (const e of document.querySelectorAll('[data-t]')) e.textContent = T[e.dataset.t]; for (const e of document.querySelectorAll('[data-l]')) { e.setAttribute('aria-label', T[e.dataset.l]); e.title = T[e.dataset.l]; }

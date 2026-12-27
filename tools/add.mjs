@@ -81,7 +81,13 @@ if (!flag('osm-only')) {
     const { DuckDBInstance } = await import('@duckdb/node-api');
     const c = await (await DuckDBInstance.create()).connect();
     await c.run("install spatial;load spatial;install httpfs;load httpfs;set s3_region='us-west-2'");
-    const r = await c.runAndReadAll(`select sources[1].dataset ds, sources[1].record_id rid, height h, num_floors f, ST_AsGeoJSON(geometry) g
+    const ask = async sql => { // connections drop now and then; a second try nearly always works
+      for (let i = 1; ; i++) try { return await c.runAndReadAll(sql); } catch (e) {
+        if (i === 5) throw new Error(`Overture did not answer after 5 tries. Try again later, or add --osm-only to use OpenStreetMap alone.\n${e.message.split('\n')[0]}`);
+        console.log(`  connection problem, trying again (${i} of 4)...`); await new Promise(s => setTimeout(s, 6000 * i));
+      }
+    };
+    const r = await ask(`select sources[1].dataset ds, sources[1].record_id rid, height h, num_floors f, ST_AsGeoJSON(geometry) g
       from read_parquet('s3://overturemaps-us-west-2/release/${release}/theme=buildings/type=building/*', hive_partitioning=1)
       where bbox.xmin between ${box.w} and ${box.e} and bbox.ymin between ${box.s} and ${box.n}`);
     return r.getRowObjectsJson();

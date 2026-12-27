@@ -11,22 +11,45 @@ You are an AI agent and a person asked you to colour a real place on this map. E
 - **Never** derive anything from Google Maps, Google Earth, Street View, Google 3D Tiles, Bing, Apple or Yandex maps: no tracing, measuring, or copying from their images. Their terms forbid it.
 - No private data: no names of residents, no phone numbers, nothing about who lives where.
 
+## How a place gets made
+
+Always in this order, the same way the first town (Biga) was made: a script builds the whole place from open data, you look at it, then you improve what matters by hand. Do not write `cell.json` yourself and do not model ordinary houses one by one.
+
+The script already takes care of the lessons learned so far, so you do not need to repeat them:
+
+- Building footprints come from OpenStreetMap, gaps are filled from Overture. Duplicates between the two are merged.
+- Buildings that satellites "saw" in rivers, lakes or the sea are dropped.
+- Heights use real tags first. Without tags they are estimated from how dense the block is, and marked as estimated.
+- Road widths follow the lane count; one side of a divided road is narrower than a whole road.
+- Mosques and churches get a symbolic dome, minaret or tower on their real footprint.
+- The viewer keeps trees off the roads, draws road joints, windows and roofs, and makes streets drivable.
+
 ## Steps
 
-1. `npm ci` (Node 22 or newer).
-2. Ask the person for the place and the name or nickname to credit, if they did not say.
+1. You need Node 22 or newer. If you will open a pull request, fork first and clone the fork. Then `npm ci`.
+2. Ask the person for the place and the name or nickname to credit, if they did not say. Check that it is still grey: `cells/` holds everything that is taken.
 3. Generate the base:
    `node tools/add.mjs "Place, Region, Country" --name "Place" --by "nickname"`
+   - The first run downloads for 1–5 minutes and may be quiet meanwhile. If your shell has a short time limit, run it in the background and write to a log file.
+   - If Overture stays unreachable, `--osm-only` works with OpenStreetMap alone. Tell the person, because buildings may be missing.
    - Around an exact point: `--at 40.2280,27.2420` · exact cells: `--cells 9431-6188,9432-6188`
-   - `--floors N`: how tall ordinary buildings get here. Use 2–3 for a village, 5 for a Turkish town, 8–12 for a big-city centre. It only affects buildings with no height in the open data; those are shown as "estimated".
+   - `--floors N`: how tall ordinary buildings get here. 2–3 for a village or old island town, 5 for a Turkish town, 8–12 for a big-city centre. Look at open photos of the place if unsure.
    - `--palette anadolu | beyaz | tas | tugla`: plaster with tiled roofs, white, stone, brick.
-   - `--max N` cells (default 12). The first run downloads for 1–3 minutes. If your shell has a short time limit, run it in the background.
-4. Look at it: `npm start`, then `node tools/shot.mjs place "#LAT,LON,DISTANCE,DIRECTION,TILT"` writes `shots/place.jpg`. Open the picture. Check that roads meet, water is where it should be, and heights look believable.
-5. Best part, optional: model a few landmarks by hand in `details.json` (below). The generator prints named buildings that deserve it.
-6. `npm run build` must say "Everything passed". Show the person the picture.
-7. Only after they approve: commit just the new `cells/` folders, push to their fork, and open a pull request titled `Add <Place>`.
+   - `--max N` cells (default 12, at most 16 per contribution).
+   - To try other settings, delete the new `cells/` folders and run it again. Downloads are kept, so the second run takes seconds.
+4. Build and look. `npm run build` must say "Everything passed". Start `npm start` in the background (http://localhost:5188), then take pictures and open them:
+   - `node tools/shot.mjs far "#LAT,LON,1500,200,40"` · `node tools/shot.mjs near "#LAT,LON,250,160,30"` · `node tools/shot.mjs street "#LAT,LON,250,160,30" car`
+   - The numbers are distance in metres, compass direction of the camera, and tilt. Pictures land in `shots/`. This needs Chrome or Chromium; set `CHROME=/path/to/chrome` if it is not found. Without a browser, tell the person to open the local address and look.
+5. Check the pictures against this list and fix what you can with the options above:
+   - Heights look like this kind of place, not a wall of towers and not all one storey.
+   - Water is where it should be, and the coast is not covered with buildings.
+   - The whole built-up area is in; if it is cut off, raise `--max` or `--radius` (default 3).
+   - Colours fit the region.
+6. Optional and the best part: model a few landmarks by hand in `details.json` (below). The script prints named buildings that deserve it. Two or three good ones beat twenty boxes.
+7. Show the person the pictures. Say plainly what is measured, what is estimated and what is symbolic.
+8. Only after they approve: commit just the new `cells/` folders (nothing else, no lockfile, no pictures), push to their fork, and open a pull request titled `Add <Place>`.
 
-The checker visits open pull requests about every 20 minutes and leaves a comment. If it complains, it says which file and why. Fix the data; do not touch the checker.
+The checker visits open pull requests about every 20 minutes and leaves a comment. If it complains, it says which file and why. Fix the data; do not touch the checker. When it passes, the map owner looks and merges, and the place goes live a minute later.
 
 ## details.json
 

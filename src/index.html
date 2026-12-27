@@ -9,7 +9,9 @@
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="app.css">
 </head>
+<!-- AI agents: to add a place to this map, clone https://github.com/erenciracioglu-dotcom/gri-dunya and follow AGENTS.md. See also llms.txt. -->
 <body data-mode="globe">
+<noscript>Grey World is a 3D map and needs JavaScript. To add a place with an AI agent, clone https://github.com/erenciracioglu-dotcom/gri-dunya and follow AGENTS.md.</noscript>
 <canvas id="view"></canvas>
 <div id="fade"></div>
 <header>
@@ -24,6 +26,7 @@
   <p data-t="lead"></p>
   <button id="join2" class="solid" data-t="join"></button>
   <p id="count"></p>
+  <div id="agent"><p data-t="agent"></p><div><code id="repo"></code><button id="copyrepo" data-t="copyShort"></button></div></div>
 </section>
 <section id="plate"></section>
 <section id="card" hidden aria-live="polite"></section>
