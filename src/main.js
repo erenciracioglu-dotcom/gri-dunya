@@ -156,6 +156,14 @@ function stream() {
   for (const c of live.values()) if (c.sharpen(alt < 1100 && Math.floor(cx) === c.x && Math.floor(cy) === c.y)) touch();
   lookForWater(alt); plate(cx, cy);
 }
+// Trees around the camera. A few pieces per frame, so planting never holds up the picture.
+const small = matchMedia('(pointer: coarse)').matches; let woodAt = 0, woodMore = false; const woodPos = new THREE.Vector3(1e9, 0, 0);
+function plantTrees(now) {
+  if (!woodMore && now - woodAt < 250) return; if (!woodMore && woodPos.distanceToSquared(camera.position) < 9 && now - woodAt < 1000) return; woodAt = now; woodPos.copy(camera.position); woodMore = false;
+  const p = camera.position, until = performance.now() + (move === 'map' ? 6 : 3), R = small ? 900 : 2000; let changed = false;
+  for (const c of [...live.values()].filter(c => c.wood).sort((a, b) => Math.hypot(a.group.position.x + O.cm / 2 - p.x, a.group.position.z + O.cm / 2 - p.z) - Math.hypot(b.group.position.x + O.cm / 2 - p.x, b.group.position.z + O.cm / 2 - p.z))) { const r = c.wood.update(p.x - c.group.position.x, p.y, p.z - c.group.position.z, R, until); if (r) changed = true; if (r === 'more') woodMore = true; }
+  if (changed) { shadow = true; touch(); }
+}
 let shadow = true, lastShadow = new THREE.Vector4();
 function light() {
   const t = controls.target, d = Math.min(2600, Math.max(160, camera.position.distanceTo(t) * 1.1));
@@ -207,6 +215,9 @@ function deckAt(x, z, y, slack = 0.4) {
 const foot = (x, z, y) => { const d = deckAt(x, z, y), g = ground(x, z); return d ? (g > d.h && g - d.h < 3 ? g : d.h) : g; };
 // Parapets: nobody falls off where the ground is far below
 function hold(y, edge) { const d = deckAt(P.x, P.z, y, 8); if (!d || d.d <= d.hw - edge || d.h - ground(P.x, P.z) < 1.5) return false; const k = (d.hw - edge) / d.d; P.x = d.x + (P.x - d.x) * k; P.z = d.z + (P.z - d.z) * k; return true; }
+// Water: nobody walks or drives on it. Bridges, and roads that cross a stream, are dry.
+const wetAt = (x, z, y) => { const c = cellAt(x, z); return !!c && c.wet(...local(c, x, z)) && !deckAt(x, z, y); };
+function dryLand(x, z) { for (let r = 3; r < 3000; r *= 1.12) for (let n = Math.max(12, Math.min(90, Math.round(r / 3))), i = 0; i < n; i++) { const a = (i / n) * 2 * Math.PI, X = x + Math.cos(a) * r, Z = z + Math.sin(a) * r; if (cellAt(X, Z) && !wetAt(X, Z, null) && !pushAt(X, Z, 0.45)) return [X + Math.cos(a) * 2, Z + Math.sin(a) * 2].every((v, q, l) => q || !wetAt(l[0], l[1], null)) ? [X + Math.cos(a) * 2, Z + Math.sin(a) * 2] : [X, Z]; } return null; }
 const pushAt = (x, z, r) => { const c = cellAt(x, z); return c ? c.streets.push(...local(c, x, z), r) : null; };
 
 let move = 'map', yaw = 0, pitch = 0, awake = 0, inside = false, flySpeed = 1, carDist = 7.8;
@@ -226,12 +237,14 @@ function spawn(x, z) {
 }
 function setMove(m) {
   if (mode !== 'city' || !O?.mesh) return;
-  if (m === move) return; const was = move, dir = camera.getWorldDirection(new THREE.Vector3()); move = m; flight = null; vel.set(0, 0, 0); $('card').hidden = true;
+  if (m === move) return;
+  if ((m === 'walk' || m === 'car') && move !== 'walk' && move !== 'car') { const t = controls.target; if (wetAt(t.x, t.z, null) && !dryLand(t.x, t.z)) return card(T.moves[m], [T.sea]); }
+  const was = move, dir = camera.getWorldDirection(new THREE.Vector3()); move = m; flight = null; vel.set(0, 0, 0); $('card').hidden = true;
   if (was === 'map' || was === 'fly') yaw = Math.atan2(-dir.x, -dir.z); if (was === 'car') yaw = ride.yaw;
   controls.enabled = m === 'map'; car.group.visible = m === 'car'; $('speed').hidden = m !== 'car'; document.body.dataset.move = m;
   const t = controls.target;
   if (m === 'fly') { P.copy(camera.position); pitch = was === 'map' ? Math.asin(dir.y) : -0.25; if (was !== 'map') P.y += 25; }
-  if (m === 'walk') { const high = was === 'car' ? ride.y : -99; P.set(t.x, 0, t.z); if (was === 'car') { P.x += Math.cos(yaw) * 2; P.z -= Math.sin(yaw) * 2; } for (let i = 0; i < 6; i++) { const q = pushAt(P.x, P.z, 0.45); if (!q) break; P.x += q[0]; P.z += q[1]; } pitch = 0; P.y = foot(P.x, P.z, high); }
+  if (m === 'walk') { const high = was === 'car' ? ride.y : -99; P.set(t.x, 0, t.z); if (was === 'car') { P.x += Math.cos(yaw) * 2; P.z -= Math.sin(yaw) * 2; } for (let i = 0; i < 6; i++) { const q = pushAt(P.x, P.z, 0.45); if (!q) break; P.x += q[0]; P.z += q[1]; } if (wetAt(P.x, P.z, was === 'car' ? high : null)) { const q = dryLand(P.x, P.z); if (q) { P.x = q[0]; P.z = q[1]; } } pitch = 0; P.y = foot(P.x, P.z, high); }
   if (m === 'car') spawn(t.x, t.z);
   if (m === 'map') { t.y = ground(t.x, t.z); if (was !== 'fly') camera.position.set(t.x + Math.sin(yaw) * 160, t.y + 130, t.z + Math.cos(yaw) * 160); controls.update(); }
   camera.near = m === 'map' || m === 'fly' ? 1 : 0.3; camera.fov = { map: 50, fly: 60, walk: 68, car: 60 }[m]; camera.updateProjectionMatrix();
@@ -285,7 +298,11 @@ function fly(dt, f, s, run) {
 function stroll(dt, f, s, turn, run) {
   if (turn) { yaw += turn * dt * 1.6; wake(); }
   const l = Math.max(1, Math.hypot(f, s)), v = (run ? 9 : 3.2) / l; vel.lerp(new THREE.Vector3((-Math.sin(yaw) * f + Math.cos(yaw) * s) * v, 0, (-Math.cos(yaw) * f - Math.sin(yaw) * s) * v), 1 - Math.exp(-dt * 10));
-  P.x += vel.x * dt; P.z += vel.z * dt; hold(P.y, 0.7); const q = deckAt(P.x, P.z, P.y) ? null : pushAt(P.x, P.z, 0.45); if (q) { P.x += q[0]; P.z += q[1]; }
+  const px = P.x, pz = P.z; P.x += vel.x * dt; P.z += vel.z * dt; hold(P.y, 0.7); const q = deckAt(P.x, P.z, P.y) ? null : pushAt(P.x, P.z, 0.45); if (q) { P.x += q[0]; P.z += q[1]; }
+  if (wetAt(P.x, P.z, P.y)) { // stop at the shore, or slide along it
+    const mx = P.x - px, mz = P.z - pz, free = [0.35, -0.35, 0.7, -0.7, 1.1, -1.1, 1.45, -1.45].map(a => [px + (mx * Math.cos(a) - mz * Math.sin(a)) * Math.cos(a), pz + (mx * Math.sin(a) + mz * Math.cos(a)) * Math.cos(a)]).find(q => !wetAt(q[0], q[1], P.y) && !pushAt(q[0], q[1], 0.45));
+    if (free) { P.x = free[0]; P.z = free[1]; } else if (!wetAt(px, pz, P.y)) { P.x = px; P.z = pz; vel.set(0, 0, 0); } else { const d = dryLand(px, pz); if (d) { P.x = d[0]; P.z = d[1]; } }
+  }
   if (vel.lengthSq() > 0.001) wake(); P.y += (foot(P.x, P.z, P.y) - P.y) * Math.min(1, dt * 12); camera.position.set(P.x, P.y + 1.8, P.z); camera.rotation.set(pitch, yaw, 0, 'YXZ'); controls.target.copy(P);
 }
 function drive(dt, f, s) {
@@ -293,9 +310,13 @@ function drive(dt, f, s) {
   if (f > 0) r.v += (r.v < 0 ? 14 : 7.5 * Math.max(0, 1 - r.v / top)) * f * dt; else if (f < 0) r.v = r.v > 0.4 ? r.v + 13 * f * dt : Math.max(-7, r.v + 4.5 * f * dt); else r.v -= Math.sign(r.v) * Math.min(Math.abs(r.v), (0.7 + Math.abs(r.v) * 0.22) * dt);
   if (brake) r.v -= Math.sign(r.v) * Math.min(Math.abs(r.v), 17 * dt); if (r.v > top) r.v -= (r.v - top) * 1.8 * dt;
   const lim = 0.62 / (1 + (Math.abs(r.v) / 9) ** 1.7); r.steer += (s * lim - r.steer) * Math.min(1, dt * 7);
-  r.yaw -= (r.v / 2.47) * Math.tan(r.steer) * dt; const fx = -Math.sin(r.yaw), fz = -Math.cos(r.yaw); P.x += fx * r.v * dt; P.z += fz * r.v * dt; if (hold(r.y, 1.25)) r.v *= Math.exp(-dt * 0.8);
+  const px = P.x, pz = P.z, pyaw = r.yaw; r.yaw -= (r.v / 2.47) * Math.tan(r.steer) * dt; const fx = -Math.sin(r.yaw), fz = -Math.cos(r.yaw); P.x += fx * r.v * dt; P.z += fz * r.v * dt; if (hold(r.y, 1.25)) r.v *= Math.exp(-dt * 0.8);
   if (!road || road.d > road.hw) for (const o of [1.15, -1.15]) { // open data sometimes puts a building across a street, so the road itself is always free
     const q = pushAt(P.x + fx * o, P.z + fz * o, 0.95); if (!q) continue; const l = Math.hypot(...q) || 1; P.x += q[0]; P.z += q[1]; r.v *= 1 - 0.85 * Math.abs((q[0] * fx + q[1] * fz) / l);
+  }
+  { // The shore stops a car like a kerb; reversing always works. The end that leads decides.
+    const o = r.v < 0 ? -1.7 : 1.7, a = -Math.sin(r.yaw) * o, b = -Math.cos(r.yaw) * o;
+    if (wetAt(P.x + a, P.z + b, r.y) || wetAt(P.x, P.z, r.y)) { if (wetAt(px, pz, r.y)) { spawn(px, pz); if (wetAt(P.x, P.z, r.y)) { const d = dryLand(px, pz); if (d) P.set(d[0], ground(d[0], d[1]), d[1]); } } else { P.x = px; P.z = pz; r.yaw = pyaw; r.v = 0; } }
   }
   const lift = dk ? 0.02 : onRoad ? 0.13 : 0.02, G = (a, b) => foot(P.x + fx * a - fz * b, P.z + fz * a + fx * b, r.y), hf = G(1.25, 0), hb = G(-1.25, 0), hr = G(0, 0.8), hl = G(0, -0.8);
   P.y = (hf + hb) / 2 + lift; r.y += (P.y - r.y) * Math.min(1, dt * 14); const g = car.group;
@@ -401,10 +422,10 @@ renderer.setAnimationLoop(now => {
   }
   if (!O?.mesh) return;
   if (flight) { const k = Math.min(1, (now - flight.t0) / 2600), e = 1 - (1 - k) ** 3; camera.position.lerpVectors(flight.start, flight.end, e); dirty = true; if (k >= 1 || drag || keys.size) flight = null; }
-  steer(dt); if (now - awake < 900 || (waving && now - waveAt > 32)) dirty = true; if (!dirty) return; dirty = false; sky.position.copy(camera.position); if (covers && O?.mesh) cover();
+  steer(dt); plantTrees(now); if (now - awake < 900 || (waving && now - waveAt > 32)) dirty = true; if (!dirty) return; dirty = false; sky.position.copy(camera.position); if (covers && O?.mesh) cover();
   { const alt = camera.position.distanceTo(controls.target), near = alt > 3000 ? alt / 300 : move === 'map' || move === 'fly' ? 1 : 0.3, far = Math.max(90000, alt * 5); if (Math.abs(camera.near / near - 1) > 0.05) { camera.near = near; camera.far = far; camera.updateProjectionMatrix(); sky.scale.setScalar(far / 90000); } }
   if (waving || !waveAt) { waveT += Math.min(0.1, (now - (waveAt || now)) / 1000); waveAt = now; moveWater(renderer, waveT); }
   light(); renderer.render(scene, camera);
 });
 // For the screenshot test
-window.__gd = { get ready() { return (mode === 'globe' && !location.hash) || ((live.size > 2 || (O?.mesh && camera.position.distanceTo(controls.target) > 14000)) && !busy.size && !busyFar.size && !busyBlock.size && !O?.moving && performance.now() - settled > 700); }, get info() { return { mode, cells: live.size, coloured: [...live.values()].filter(c => !c.cell.grey).length, failed: [...failed], calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, setMove, setDusk, touch, keys, P, ride, spawn, camera, ground, world, deckAt };
+window.__gd = { get ready() { return (mode === 'globe' && !location.hash) || ((live.size > 2 || (O?.mesh && camera.position.distanceTo(controls.target) > 14000)) && !busy.size && !busyFar.size && !busyBlock.size && !O?.moving && !woodMore && performance.now() - settled > 700); }, get info() { return { mode, cells: live.size, coloured: [...live.values()].filter(c => !c.cell.grey).length, failed: [...failed], calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, setMove, setDusk, touch, keys, P, ride, spawn, camera, ground, world, deckAt, wetAt };

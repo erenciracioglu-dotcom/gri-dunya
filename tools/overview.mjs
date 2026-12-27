@@ -31,7 +31,7 @@ function drawCell(cell, ox, oy) {
   cell.a.forEach((a, i) => { const f = LAND[a[0]]; if (f && a.length > 1) fill(a.slice(1), ox, oy, col(Array.isArray(f) ? f[Math.floor(hash(a[1][0] + i) * f.length)] : f)); });
   for (const [w, r] of cell.l) if (w >= 80) line(r, w > 200 ? 2 : 1, ox, oy, col(LAND[7]));
   for (const [k, , r] of cell.r) if (k === 1) line(r, 1, ox, oy, col('#bdb8aa'));
-  for (const b of cell.b) fill([b[8]], ox, oy, col(typeof b[6] === 'number' ? ROOFS[b[6]] : b[6]));
+  for (const b of cell.b) fill([b[8], ...(b[9] || [])], ox, oy, col(typeof b[6] === 'number' ? ROOFS[b[6]] : b[6]));
   for (const [k, , r] of cell.r) if (k === 0) line(r, 2, ox, oy, col(ROADC[0]));
 }
 const crcT = Int32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n; });

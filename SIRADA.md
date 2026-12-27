@@ -13,7 +13,10 @@ Harita sahibinin iş listesi. Artan kota olduğunda "haydi Çanakkale'yi ekle" y
 - [ ] Çanakkale: saat kulesi, Çimenlik Kalesi, Truva atı, kordon elle
 - [x] Köprünün üstünden arabayla geçiş
 - [x] Cephe ve çatı süsleri (vitrin, balkon, klima, kiremit, güneş enerjisi, çanak)
-- [ ] Ormanlara ve zeytinliklere ağaç (yeşil alanlar düz boya)
+- [x] Ormanlara, çalılıklara, zeytinlik ve meyve bahçelerine ağaç (orman alanları uydudan)
+- [x] Büyük binalarda ev süsü yok, hanların avluları açık
+- [x] Araba ve yürüyüşte suya girilmiyor (deneme: `node tools/water-test.mjs`)
+- [ ] Hızlı giderken yeni hücre yüklenince yaşanan kısa takılma
 - [ ] Tarla ve zemin dokusu, sokak lambaları
 - [x] Canlı su (water.js dalgaları): deniz, göl, nehir
 - [ ] Diğer köprü ve viyadükler: şu an yol zemini izliyor. Osmangazi Köprüsü ilk aday

@@ -24,6 +24,7 @@ The script already takes care of the lessons learned so far, so you do not need 
 - Heights use real tags first. Without tags they are estimated from how dense the block is, and marked as estimated.
 - Road widths follow the lane count; one side of a divided road is narrower than a whole road.
 - Mosques and churches get a symbolic dome, minaret or tower on their real footprint.
+- Forest, scrub and farmland come from satellite land cover, orchards from OpenStreetMap; the viewer plants the trees. Courtyards stay open.
 - The viewer keeps trees off the roads, draws road joints, windows and roofs, and makes streets drivable.
 
 ## Steps
@@ -89,7 +90,7 @@ What the checker also looks at: each cell must contain at least 60% of the build
 
 ## cell.json, in case you need it
 
-`b` buildings: `[osmId or 0, height in dm, height basis (0 estimated, 1 floor count, 2 measured), kind, roof (0 flat, 1 hipped), wall colour, roof colour, name index or -1, [x,y,x,y,...]]`. `r` roads, `a` areas, `l` waterways, `t` trees. Colours are an index into the tables in `src/geo.js` or `"#rrggbb"`. The full definition is `tools/rules.mjs`.
+`b` buildings: `[osmId or 0, height in dm, height basis (0 estimated, 1 floor count, 2 measured), kind, roof (0 flat, 1 hipped), wall colour, roof colour, name index or -1, [x,y,x,y,...], optional list of courtyard rings]`. `r` roads, `a` areas, `l` waterways, `t` trees. Colours are an index into the tables in `src/geo.js` or `"#rrggbb"`. The full definition is `tools/rules.mjs`.
 
 ## For the map owner
 

@@ -13,8 +13,8 @@ The first coloured area is the south of the Marmara Sea in Türkiye, from Keşan
 A real 3D map of the whole world that starts out grey. Pick a town, a neighbourhood or a village, let your own AI agent colour it in from open data, and your name stays on it.
 
 - **Grey everywhere:** buildings, roads, water and terrain load live from OpenStreetMap and open elevation tiles. You can land anywhere on Earth.
-- **Coloured where someone cared:** real footprints with colours, roofs, trees, parks and hand-made landmarks. Click a building to see whether its height is measured or estimated.
-- **Four ways to move:** map, free flight, walking, and a car you can drive through the streets.
+- **Coloured where someone cared:** real footprints with colours, roofs, forests, orchards, parks and hand-made landmarks. Click a building to see whether its height is measured or estimated.
+- **Four ways to move:** map, free flight, walking, and a car you can drive through the streets. Water stops you, bridges carry you.
 - **Coloured cells are locked.** New places are welcome from anyone; existing ones can only be changed by the map owner.
 
 ## Add your place
@@ -44,6 +44,7 @@ Bütün dünyanın gerçek 3B haritası, ama gri başlıyor. Bir şehri, mahalle
 - **Map data** (`cells/`): [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). © OpenStreetMap contributors, Overture Maps Foundation. Hand-made models carry their own sources inside the file.
 - **Waves** (`src/waves.js`): from water.js by Eren Çıracıoğlu, MIT.
 - **Code and design:** [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
+- Forest, scrub and field areas inside `cells/`: © [ESA WorldCover](https://esa-worldcover.org) project 2020, contains modified Copernicus Sentinel data (2020) processed by the ESA WorldCover consortium, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), taken from Overture and simplified.
 - Terrain: [Terrain Tiles](https://github.com/tilezen/joerd/blob/master/docs/attribution.md). Grey tiles: [OpenFreeMap](https://openfreemap.org), © OpenMapTiles. Font: Archivo (OFL).
 
 Built by Eren with Claude.

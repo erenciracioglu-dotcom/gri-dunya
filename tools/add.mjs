@@ -11,6 +11,7 @@ import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { N, U, lon2x, lat2y, x2lon, y2lat, cellMeters, ringArea, ringCenter, hash, PALETTES, AREA } from '../src/geo.js';
 import { checkCell } from './rules.mjs';
+import { gx, gy, clean, clip, yards, coverAreas, coverSQL, COVER_SOURCE } from './rings.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const args = process.argv.slice(2);
@@ -81,11 +82,11 @@ const osm = await cached('osm-' + key, async () => {
   }
   return { date: j.osm3s?.timestamp_osm_base, elements: j.elements };
 });
-let release = null, over = [];
+let release = null, over = [], cover = () => [];
 if (!flag('osm-only')) {
   release = (await cached('overture-release', async () => (await (await get('https://stac.overturemaps.org/catalog.json')).json()).latest));
   log(`Reading Overture ${release} buildings (first time takes 1-3 minutes)...`);
-  over = await cached(`ov-${release}-${key}`, async () => {
+  const duck = async sql => {
     const { DuckDBInstance } = await import('@duckdb/node-api');
     const c = await (await DuckDBInstance.create()).connect();
     await c.run("install spatial;load spatial;install httpfs;load httpfs;set s3_region='us-west-2'");
@@ -95,26 +96,16 @@ if (!flag('osm-only')) {
         console.log(`  connection problem, trying again (${i} of 4)...`); await new Promise(s => setTimeout(s, 6000 * i));
       }
     };
-    const r = await ask(`select sources[1].dataset ds, sources[1].record_id rid, height h, num_floors f, ST_AsGeoJSON(geometry) g
+    return (await ask(sql)).getRowObjectsJson();
+  };
+  over = await cached(`ov-${release}-${key}`, () => duck(`select sources[1].dataset ds, sources[1].record_id rid, height h, num_floors f, ST_AsGeoJSON(geometry) g
       from read_parquet('s3://overturemaps-us-west-2/release/${release}/theme=buildings/type=building/*', hive_partitioning=1)
-      where bbox.xmin between ${box.w} and ${box.e} and bbox.ymin between ${box.s} and ${box.n}`);
-    return r.getRowObjectsJson();
-  });
+      where bbox.xmin between ${box.w} and ${box.e} and bbox.ymin between ${box.s} and ${box.n}`));
+  log('Reading land cover (forest, scrub, fields)...');
+  cover = coverAreas(await cached(`cover-${release}-${key}`, () => duck(coverSQL(`read_parquet('s3://overturemaps-us-west-2/release/${release}/theme=base/type=land_cover/*')`, box))), m2u);
 }
 
 // 3. To cell units (global integers = cell * U + local)
-const gx = lo => Math.round(lon2x(lo) * U), gy = la => Math.round(lat2y(la) * U);
-const clean = r => { // drop repeats and near-straight points
-  const o = [];
-  for (let i = 0; i < r.length; i += 2) if (!o.length || Math.hypot(r[i] - o[o.length - 2], r[i + 1] - o[o.length - 1]) > 3) o.push(r[i], r[i + 1]);
-  if (o.length > 4 && Math.hypot(o[0] - o[o.length - 2], o[1] - o[o.length - 1]) <= 3) o.length -= 2;
-  for (let i = 0; i < o.length && o.length > 8;) {
-    const n = o.length, ax = o[(i - 2 + n) % n], ay = o[(i - 1 + n) % n], cx = o[(i + 2) % n], cy = o[(i + 3) % n];
-    const d = Math.abs((cx - ax) * (o[i + 1] - ay) - (cy - ay) * (o[i] - ax)) / (Math.hypot(cx - ax, cy - ay) || 1);
-    if (d < 2) o.splice(i, 2); else i += 2;
-  }
-  return o;
-};
 const geomRing = g => clean(g.flatMap(p => (p ? [gx(p.lon), gy(p.lat)] : [])));
 const outers = e => e.type === 'way' ? [geomRing(e.geometry)] : (e.members || []).filter(m => m.role === 'outer' && m.geometry && m.geometry.length > 3).map(m => geomRing(m.geometry));
 
@@ -127,7 +118,7 @@ for (const o of over) {
   const t = (id && tagsOf.get(id)?.tags) || {};
   const g = JSON.parse(o.g);
   for (const poly of g.type === 'Polygon' ? [g.coordinates] : g.coordinates)
-    raw.push({ id, t, h: o.h, f: o.f, ds: o.ds, r: clean(poly[0].flatMap(([a, b]) => [gx(a), gy(b)])) });
+    raw.push({ id, t, h: o.h, f: o.f, ds: o.ds, q: poly.slice(1).map(r => r.flatMap(([a, b]) => [gx(a), gy(b)])), r: clean(poly[0].flatMap(([a, b]) => [gx(a), gy(b)])) });
 }
 for (const [id, e] of tagsOf) if (!seen.has(id)) for (const r of outers(e)) raw.push({ id, t: e.tags, ds: 'OpenStreetMap', r });
 
@@ -181,9 +172,9 @@ if (taken.length && !flag('rebuild')) {
 if (!cells.length) { log('Nothing new to add here.'); process.exit(0); }
 
 // 5. Heights. Real tags first; otherwise a guess from how dense the block is.
-const cover = new Map(), C = 100 * m2u;
-for (const b of kept) { const k = Math.floor(b.c[0] / C) + ',' + Math.floor(b.c[1] / C); cover.set(k, (cover.get(k) || 0) + b.a); }
-const density = ([x, y]) => { let s = 0; const i = Math.floor(x / C), j = Math.floor(y / C); for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) s += cover.get(i + a + ',' + (j + b)) || 0; return s / 90000; };
+const built = new Map(), C = 100 * m2u;
+for (const b of kept) { const k = Math.floor(b.c[0] / C) + ',' + Math.floor(b.c[1] / C); built.set(k, (built.get(k) || 0) + b.a); }
+const density = ([x, y]) => { let s = 0; const i = Math.floor(x / C), j = Math.floor(y / C); for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) s += built.get(i + a + ',' + (j + b)) || 0; return s / 90000; };
 let maxF = +opt('floors', 5), pal = PALETTES[opt('palette', 'anadolu')] || PALETTES.anadolu;
 const num = v => { const n = parseFloat(v); return isFinite(n) && n > 0 && n < 900 ? n : null; };
 const hex = v => (/^#[0-9a-f]{6}$/i.test(v || '') ? v.toLowerCase() : null);
@@ -228,26 +219,14 @@ const runs = (g, X, Y) => { // pieces of a line that touch the cell
   }
   return out.map(r => r.map(v => Math.max(-U, Math.min(2 * U, v))));
 };
-const clip = r => { // Sutherland-Hodgman against the cell with a small margin
-  const L = -200, H = U + 200;
-  for (const [ax, s] of [[0, 1], [0, -1], [1, 1], [1, -1]]) {
-    const o = [], lim = s > 0 ? L : -H, v = i => r[i + ax] * s, n = r.length;
-    for (let i = 0; i < n; i += 2) {
-      const j = (i + n - 2) % n, a = v(j) >= lim, b = v(i) >= lim;
-      if (a !== b) { const k = (lim - v(j)) / (v(i) - v(j)); o.push(Math.round(r[j] + (r[i] - r[j]) * k), Math.round(r[j + 1] + (r[i + 1] - r[j + 1]) * k)); }
-      if (b) o.push(r[i], r[i + 1]);
-    }
-    r = o; if (r.length < 6) return null;
-  }
-  return r;
-};
 const areaKind = t => {
   if (t.natural === 'wood' || t.landuse === 'forest') return 1;
   if (t.leisure === 'pitch' || t.leisure === 'track') return 8;
   if (/^(park|garden|playground)$/.test(t.leisure || '')) return 0;
   if (t.natural === 'beach' || t.natural === 'sand') return 9;
   if (/^(grass|meadow|village_green|recreation_ground)$/.test(t.landuse || '') || /scrub|grassland/.test(t.natural || '')) return 3;
-  if (/^(farmland|orchard|vineyard|farmyard)$/.test(t.landuse || '')) return 2;
+  if (t.landuse === 'orchard') return 11;
+  if (/^(farmland|vineyard|farmyard)$/.test(t.landuse || '')) return 2;
   if (t.landuse === 'cemetery' || t.amenity === 'grave_yard') return 4;
   if (/^(industrial|quarry|railway|construction)$/.test(t.landuse || '')) return 5;
   if (/^(residential|commercial|retail)$/.test(t.landuse || '')) return 6;
@@ -277,7 +256,7 @@ const inWater = (b, l, a) => {
     return false;
   }));
 };
-const order = [6, 5, 2, 1, 3, 9, 0, 4, 10, 8, 7];
+const order = [6, 5, 2, 11, 1, 3, 9, 0, 4, 10, 8, 7];
 const ofm = (await (await get('https://tiles.openfreemap.org/planet')).json()).tiles[0];
 for (const e of osm.elements) if (e.type === 'way' && e.geometry && !e.tags?.building) { // once per way, then a quick look decides which cells need it
   e.line = e.geometry.flatMap(p => [gx(p.lon), gy(p.lat)]); let a = 1e12, b = 1e12, c = -1e12, d = -1e12;
@@ -295,6 +274,7 @@ for (const [ci, [x, y]] of cells.entries()) {
     if (f.name) { const nm = f.name.slice(0, 80); if (known.has(nm)) ni = known.get(nm); else if (/[a-zçğıöşü]{3}/i.test(nm)) { ni = names.length; names.push(nm); known.set(nm, ni); } // same name once; house numbers are no names
       todo.set(f.name, [o.id, y2lat(o.c[1] / U).toFixed(6), x2lon(o.c[0] / U).toFixed(6)]); }
     b.push([o.id || 0, f.h, f.hb, f.kind, f.roof, f.wall, f.rc, ni, o.r.map((v, i) => v - (i % 2 ? Y : X))]);
+    const q = yards(o.q || [], m2u); if (q.length) b[b.length - 1].push(q.map(r => r.map((v, i) => v - (i % 2 ? Y : X))));
   }
   for (const e of osm.elements) {
     const g = e.tags || {};
@@ -312,10 +292,12 @@ for (const [ci, [x, y]] of cells.entries()) {
   const wl = vt.layers.water;
   if (wl) for (let i = 0; i < wl.length; i++) { const f = wl.feature(i); if (f.properties.brunnel === 'tunnel') continue; a.push([7, ...f.loadGeometry().map(q => q.flatMap(p => [Math.round((p.x * U) / wl.extent), Math.round((p.y * U) / wl.extent)])).filter(q => q.length >= 6)]); }
   a.sort((p, q) => order.indexOf(p[0]) - order.indexOf(q[0]));
+  const wild = cover(x, y); a.unshift(...wild); // what satellites see lies under everything that people mapped
   for (let i = b.length - 1; i >= 0; i--) if (!b[i][0] && inWater(b[i], l, a)) { b.splice(i, 1); wrong++; }
   const cell = { v: 1, x, y, place: map ? map[x + '-' + y][0] : name, by, added: today, sources: [
     { name: 'OpenStreetMap contributors', license: 'ODbL-1.0', url: 'https://www.openstreetmap.org/copyright', date: (osm.date || today).slice(0, 10) },
-    ...(release ? [{ name: 'Overture Maps Foundation (OpenStreetMap, Microsoft, Google Open Buildings, Esri)', license: 'ODbL-1.0', url: 'https://docs.overturemaps.org/attribution/', date: release.slice(0, 10) }] : [])
+    ...(release ? [{ name: 'Overture Maps Foundation (OpenStreetMap, Microsoft, Google Open Buildings, Esri)', license: 'ODbL-1.0', url: 'https://docs.overturemaps.org/attribution/', date: release.slice(0, 10) }] : []),
+    ...(wild.length ? [COVER_SOURCE(release.slice(0, 10))] : [])
   ], names, b, r, a, l, t };
   const bad = checkCell(cell, `${x}-${y}`);
   if (bad.length) { console.error('Rejected by the rules:', bad.slice(0, 5)); process.exit(1); }

@@ -35,7 +35,7 @@ const openAt = JSON.parse(fs.readFileSync('open-at.json', 'utf8')); // the owner
 // Cells of the same place and author share one entry, to keep the index small
 const groups = [], packed = {}, gi = new Map(), blocks = new Map();
 for (const [id, { n, d, v, ...g }] of Object.entries(cells)) { const k = JSON.stringify(g); if (!gi.has(k)) { gi.set(k, groups.length); groups.push(g); } packed[id] = [gi.get(k), n, v, ...(d ? [d] : [])]; const [x, y] = id.split('-').map(Number), b = Math.floor(x / B) + '-' + Math.floor(y / B); if (!blocks.has(b)) blocks.set(b, []); blocks.get(b).push([x, y, v]); }
-const far = Object.fromEntries([...blocks].map(([k, l]) => [k, createHash('sha256').update('2' + l.join()).digest('hex').slice(0, 8)]));
+const far = Object.fromEntries([...blocks].map(([k, l]) => [k, createHash('sha256').update('3' + l.join()).digest('hex').slice(0, 8)]));
 const index = { groups, cells: packed, far, places: [...places.values()].map(({ at, ...p }) => { const o = openAt[p.name + '|' + p.by.join()]; return { ...p, ...(o ? { lat: o[0], lon: o[1] } : centre(at)) }; }).sort((a, b) => (a.added < b.added ? 1 : -1)) };
 
 fs.rmSync(DIST, { recursive: true, force: true }); fs.mkdirSync(DIST, { recursive: true });

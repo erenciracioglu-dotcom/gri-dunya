@@ -53,7 +53,7 @@ export function checkCell(c, id) {
   checkSources(c.sources, w, out);
   each(c.names, 5000, w + ' names', out, n => text(n, 80));
   const L = -U, H = 2 * U;
-  each(c.b, 25000, w + ' b', out, b => Array.isArray(b) && b.length === 9 && (b[0] === 0 || /^[wrn]\d{1,14}$/.test(b[0])) && isInt(b[1], 10, 9000) && isInt(b[2], 0, 2) && isInt(b[3], 0, KIND.length - 1) && isInt(b[4], 0, 1) && color(b[5], WALLS) && color(b[6], ROOFS) && isInt(b[7], -1, c.names.length - 1) && pts(b[8], 6, L, H) && centred(b[8]));
+  each(c.b, 25000, w + ' b', out, b => Array.isArray(b) && (b.length === 9 || (b.length === 10 && Array.isArray(b[9]) && b[9].length > 0 && b[9].length <= 40 && b[9].every(r => pts(r, 6, L, H)))) && (b[0] === 0 || /^[wrn]\d{1,14}$/.test(b[0])) && isInt(b[1], 10, 9000) && isInt(b[2], 0, 2) && isInt(b[3], 0, KIND.length - 1) && isInt(b[4], 0, 1) && color(b[5], WALLS) && color(b[6], ROOFS) && isInt(b[7], -1, c.names.length - 1) && pts(b[8], 6, L, H) && centred(b[8]));
   each(c.r, 20000, w + ' r', out, r => Array.isArray(r) && r.length === 3 && isInt(r[0], 0, ROAD.length - 1) && isInt(r[1], 5, 600) && pts(r[2], 4, L, H));
   each(c.a, 8000, w + ' a', out, a => Array.isArray(a) && a.length >= 2 && isInt(a[0], 0, AREA.length - 1) && a.slice(1).every(r => pts(r, 6, L, H)));
   each(c.l, 4000, w + ' l', out, l => Array.isArray(l) && l.length === 2 && isInt(l[0], 5, 3000) && pts(l[1], 4, L, H));

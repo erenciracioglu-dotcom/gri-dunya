@@ -1,6 +1,5 @@
 // Turns one cell (coloured data from cells/, or a live grey tile) into meshes.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { U, WALLS, ROOFS, ringArea, hash } from './geo.js';
@@ -10,32 +9,21 @@ import { Builder, box2, rgb } from './shapes.js';
 import { buildingMaterial, roofKit, SHOP, BALCONY, TILES, METAL, FLAT } from './facade.js';
 import { wear, flowMap, hasWater } from './water.js';
 import { streets, roadMesh } from './streets.js';
+import { woods, shore, forestFloor, treeGeo, treeMat } from './woods.js';
 
 export { night } from './facade.js';
-const treeGeo = (() => {
-  const g = new THREE.IcosahedronGeometry(1, 1), p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const k = 0.85 + 0.3 * hash([p.getX(i), p.getY(i), p.getZ(i)].map(v => v.toFixed(2)).join());
-    p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 1.15 + 1.5, p.getZ(i) * k);
-  }
-  g.computeVertexNormals();
-  const trunk = new THREE.CylinderGeometry(0.09, 0.13, 1.1, 6, 1, true).toNonIndexed(); trunk.translate(0, 0.3, 0); // reaches a little into the ground
-  const tint = (q, c) => { q.deleteAttribute('uv'); q.setAttribute('color', new THREE.BufferAttribute(new Float32Array(q.attributes.position.count * 3).map((_, i) => c[i % 3]), 3)); return q; };
-  return mergeGeometries([tint(g.index ? g.toNonIndexed() : g, [1, 1, 1]), tint(trunk, [1.25, 0.5, 0.6])]);
-})();
-const treeMat = new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true, vertexColors: true });
 
 const GREY = { base: '#dfdfdd', 1: '#d5d6d3', 0: '#d9dad7', 7: '#c2c9cd' };
 
 function paint(cell, size, cm) {
   const c = document.createElement('canvas'); c.width = c.height = size;
-  const g = c.getContext('2d'), s = size / U, m = size / cm, pal = cell.grey ? GREY : LAND;
+  const g = c.getContext('2d'), s = size / U, m = size / cm, pal = cell.grey ? GREY : LAND, wood = cell.grey ? null : forestFloor(g, m);
   g.fillStyle = pal.base; g.fillRect(0, 0, size, size); g.lineJoin = g.lineCap = 'round';
   const trace = (r, close) => { g.moveTo(r[0] * s, r[1] * s); for (let i = 2; i < r.length; i += 2) g.lineTo(r[i] * s, r[i + 1] * s); if (close) g.closePath(); };
   const stroke = (r, w, color) => { g.strokeStyle = color; g.lineWidth = w; g.beginPath(); trace(r); g.stroke(); };
   cell.a.forEach((a, i) => {
     const f = pal[a[0]]; if (!f || a.length < 2) return;
-    g.fillStyle = Array.isArray(f) ? f[Math.floor(hash(a[1][0] + i) * f.length)] : f;
+    g.fillStyle = a[0] === 1 && wood ? wood : Array.isArray(f) ? f[Math.floor(hash(a[1][0] + i) * f.length)] : f;
     g.beginPath(); for (const r of a.slice(1)) trace(r, true); g.fill('evenodd');
     if (a[0] === 8 && !cell.grey) { g.strokeStyle = '#ffffffb0'; g.lineWidth = Math.max(0.4, 0.3 * m); g.stroke(); }
   });
@@ -55,7 +43,7 @@ function paint(cell, size, cm) {
 export async function farCell(x, y, info, cm) {
   const [cell, land] = await Promise.all([json(`cells/${x}-${y}/cell.json?v=${info.v}`), heightGrid(x, y, 1, 16, 12)]);
   const size = 384, c = paint(cell, size, cm), g = c.getContext('2d'), s = size / U; g.setLineDash([]);
-  for (const b of cell.b) { const r = b[8]; g.fillStyle = typeof b[6] === 'number' ? ROOFS[b[6]] : b[6]; g.beginPath(); g.moveTo(r[0] * s, r[1] * s); for (let i = 2; i < r.length; i += 2) g.lineTo(r[i] * s, r[i + 1] * s); g.fill(); }
+  for (const b of cell.b) { g.fillStyle = typeof b[6] === 'number' ? ROOFS[b[6]] : b[6]; g.beginPath(); for (const r of [b[8], ...(b[9] || [])]) { g.moveTo(r[0] * s, r[1] * s); for (let i = 2; i < r.length; i += 2) g.lineTo(r[i] * s, r[i + 1] * s); g.closePath(); } g.fill('evenodd'); }
   const geo = new THREE.PlaneGeometry(cm, cm, 16, 16); geo.rotateX(-Math.PI / 2); geo.translate(cm / 2, 0, cm / 2);
   const p = geo.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, land.g[i]); geo.computeVertexNormals();
   const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
@@ -108,6 +96,13 @@ const GW = rgb('#e6e6e4'), GR = rgb('#f2f2f0');
 const col = (v, t) => rgb(typeof v === 'number' ? t[v] : v);
 const json = u => fetch(u).then(r => { if (!r.ok) throw new Error(u + ' ' + r.status); return r.json(); });
 
+// One outline around a building and its courtyards, joined by a slit of no width: walls then block from both sides
+function joined(r, holes) {
+  let o = r.slice();
+  for (const h of holes) { let m = 1e12, a = 0, b = 0; for (let i = 0; i < o.length; i += 2) for (let j = 0; j < h.length; j += 2) { const d = (o[i] - h[j]) ** 2 + (o[i + 1] - h[j + 1]) ** 2; if (d < m) { m = d; a = i; b = j; } } o = [...o.slice(0, a + 2), ...h.slice(b), ...h.slice(0, b + 2), ...o.slice(a)]; }
+  return o;
+}
+
 export async function makeCell(x, y, info, cm) {
   const [cell, details, land] = await Promise.all([
     info ? json(`cells/${x}-${y}/cell.json?v=${info.v}`) : greyCell(x, y),
@@ -133,23 +128,24 @@ export async function makeCell(x, y, info, cm) {
   if (!cell.grey) for (const b of cell.b) { const a = Math.abs(ringArea(b[8])) * k * k, q = qk(b[8][0] * k, b[8][1] * k); dense.set(q, (dense.get(q) || 0) + a / (Q * Q)); }
   cell.b.forEach((b, idx) => {
     if (b[0] && gone.has(b[0])) return;
-    let r = b[8].map(v => v * k);
-    if (ringArea(r) < 0) { const o = []; for (let i = r.length - 2; i >= 0; i -= 2) o.push(r[i], r[i + 1]); r = o; }
-    if (b[3] !== 5) way.solid(r);
+    const run = (q, way) => { q = q.map(v => v * k); if (ringArea(q) * way >= 0) return q; const o = []; for (let i = q.length - 2; i >= 0; i -= 2) o.push(q[i], q[i + 1]); return o; };
+    const r = run(b[8], 1), yards = (b[9] || []).map(q => run(q, -1)); // courtyards run the other way, so their walls look inwards
+    if (b[3] !== 5) way.solid(yards.length ? joined(r, yards) : r);
     let lo = 1e9; for (let i = 0; i < r.length; i += 2) lo = Math.min(lo, H(r[i], r[i + 1]));
     const h = b[1] / 10, top = lo + h, seed = hash(b[0] || r[0]), start = B.tris;
     if (cell.grey) { B.walls(r, lo - 3, top, lo, GW, seed, false); B.flat(r, top, GR); return; }
     const roof = col(b[6], ROOFS), kind = b[3];
-    if (kind === 5) B.flat(r, top, roof);
+    if (kind === 5) B.flat(r, top, roof, 0, yards);
     else {
-      const o = box2(r), area = ringArea(r), floors = Math.round(h / 3), home = kind === 0 && area > 45, mx = o ? o.x : r[0], mz = o ? o.z : r[1], rd = home && floors > 1 ? way.front(mx, mz, 34) : null, crowd = dense.get(qk(mx, mz)) || 0;
-      const trade = rd && crowd > 0.14 && area < 2500 ? hash(seed + 's') : 1, balconies = home && floors > 1 && area > 60 && hash(seed + 'b') < 0.72;
+      const o = box2(r), area = ringArea(r), big = area > 900 || yards.length > 0, floors = Math.round(h / 3), home = kind === 0 && area > 45, mx = o ? o.x : r[0], mz = o ? o.z : r[1], rd = home && floors > 1 ? way.front(mx, mz, 34) : null, crowd = dense.get(qk(mx, mz)) || 0;
+      const trade = rd && crowd > 0.14 && area < 2500 ? hash(seed + 's') : 1, balconies = home && !big && floors > 1 && area > 60 && hash(seed + 'b') < 0.72;
       const look = kind === 3 ? () => METAL : !home ? null : (ax, az, bx, bz) => {
         const L = Math.hypot(bx - ax, bz - az); if (L < 3.5) return 0; if (!rd) return balconies && L > 6 ? BALCONY : 0;
         const wx = (ax + bx) / 2, wz = (az + bz) / 2, q = way.front(wx, wz, 15), tx = q ? q[0] - wx : 0, tz = q ? q[1] - wz : 0, face = q && Math.abs((bx - ax) * tz - (bz - az) * tx) / (L * (q[2] || 1)) > 0.6 && (wx - mx) * tx + (wz - mz) * tz > 0; // this side looks at a street
         return (face && trade < (q[3] > 3.6 ? 0.92 : crowd > 0.26 ? Math.min(0.7, crowd * 1.5) : 0) ? SHOP : 0) | (balconies && (face || hash(seed + ax) < 0.3) ? BALCONY : 0);
       };
       B.walls(r, lo - 3, top, lo, col(b[5], WALLS), seed, kind !== 3 && kind !== 1, look);
+      for (const q of yards) B.walls(q, lo - 3, top, lo, col(b[5], WALLS), seed, kind !== 3);
       if (kind === 1 && o) { // Symbolic mosque: dome and one minaret on the real footprint
         B.flat(r, top, rgb('#d9d6cd'));
         const D = o.W * 0.8, lead = '#8b979c', mh = Math.max(20, h * 2.9);
@@ -160,7 +156,8 @@ export async function makeCell(x, y, info, cm) {
         B.part('cylinder', [ax, g0, az], [2, mh, 2], 0, '#f3f0e8');
         B.part('cylinder', [ax, g0 + mh * 0.72, az], [3.1, 1.1, 3.1], 0, '#e3dfd4');
         B.part('cone', [ax, g0 + mh, az], [2.3, mh * 0.2, 2.3], 0, lead);
-      } else if (b[4] && o && r.length <= 16 && ringArea(r) / o.A > 0.74) {
+      } else if (yards.length) B.flat(r, top, col(kind === 0 && typeof b[6] === 'number' ? 0 : b[6], ROOFS), TILES, yards);
+      else if (b[4] && o && r.length <= 16 && ringArea(r) / o.A > 0.74) {
         B.hipRoof(r, top, o, roof, TILES);
         if (home) { // on the slope that looks south, and near the ridge
           const nz = o.dx < 0 ? -1 : 1, nx = -o.dz * nz, sz = o.dx * nz, kk = Math.max(0, (o.L - o.W) / 2), rh = Math.min(3.6, o.W * 0.27), at = (s, t) => [o.x + o.dx * s * kk + nx * t * o.W, top + rh * (1 - Math.abs(t) * 2), o.z + o.dz * s * kk + sz * t * o.W], a = hash(seed + 'k');
@@ -169,9 +166,9 @@ export async function makeCell(x, y, info, cm) {
           if (hash(seed + 'd') < 0.45) { const p = at(hash(seed + 'e') * 2 - 1, 0.03); kit.push([1, p[0], p[1] - 0.1, p[2], 0, 1]); }
         }
       } else {
-        const bare = home && hash(seed + 'f') < 0.6; // not every flat roof is painted tile red
+        const bare = home && !big && hash(seed + 'f') < 0.6; // not every flat roof is painted tile red
         B.flat(r, top, bare ? rgb(ROOFS[[3, 4, 7][Math.floor(hash(seed + 'g') * 3)]]) : roof, FLAT);
-        if (home && o && area / o.A > 0.8 && area > 70) {
+        if (home && !big && o && area / o.A > 0.8 && area > 70) {
           const at = (s, t) => [o.x + o.dx * s * o.L - o.dz * t * o.W, top, o.z + o.dz * s * o.L + o.dx * t * o.W];
           if (bare && floors > 1 && o.W > 8 && hash(seed + 'h') < 0.8) kit.push([3, ...at(0.12, 0), -Math.atan2(o.dz, o.dx), 1]);
           for (let n = Math.min(4, Math.floor(area / 90)), i = 0; i < n; i++) if (hash(seed + 'k' + i) < 0.6) kit.push([0, ...at(-0.32 + (i % 2) * 0.16, -0.25 + Math.floor(i / 2) * 0.45), 0, 1]);
@@ -204,9 +201,11 @@ export async function makeCell(x, y, info, cm) {
     }
     t.castShadow = t.receiveShadow = true; group.add(t);
   }
-  let sharp = false, surf, roofs;
+  const wood = woods(cell, cm, k, H); if (wood) group.add(wood.group);
+  let sharp = false, surf, roofs, wet;
   return {
-    x, y, group, info, cell, H, mesh, details, decks, ground, watery, streets: way,
+    x, y, group, info, cell, H, mesh, details, decks, ground, watery, streets: way, wood,
+    wet(px, pz) { return (wet ??= shore(cell, cm))(px, pz); },
     kit(on) { // roof furniture, made the first time someone comes close
       if (on && roofs === undefined) { roofs = kit.length ? roofKit(kit) : null; if (roofs) group.add(roofs); return true; }
       if (roofs && roofs.visible !== on) { roofs.visible = on; return true; } return false;

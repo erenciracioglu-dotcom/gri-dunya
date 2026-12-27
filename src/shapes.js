@@ -31,8 +31,9 @@ export class Builder {
       this.tri(A, C, B, col, [wa, wc, wb], face); this.tri(A, D, C, col, [wa, wd, wc], face);
     }
   }
-  flat(r, y, col, face = 0) {
-    const t = earcut(r), P = i => [r[t[i] * 2], y, r[t[i] * 2 + 1]];
+  flat(r, y, col, face = 0, holes = []) {
+    const at = []; for (const h of holes) { at.push(r.length / 2); r = [...r, ...h]; }
+    const t = earcut(r, at), P = i => [r[t[i] * 2], y, r[t[i] * 2 + 1]];
     for (let i = 0; i < t.length; i += 3) this.up(P(i), P(i + 1), P(i + 2), col, face);
   }
   hipRoof(r, y, o, col, face = 0) {

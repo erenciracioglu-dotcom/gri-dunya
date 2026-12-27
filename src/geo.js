@@ -14,7 +14,7 @@ export const x2lon = x => (x / N) * 360 - 180;
 export const y2lat = y => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / N))) * 180) / Math.PI;
 export const cellMeters = lat => (40075016.686 * Math.cos((lat * Math.PI) / 180)) / N;
 
-export const AREA = ['park', 'forest', 'farm', 'grass', 'cemetery', 'industrial', 'residential', 'water', 'pitch', 'sand', 'square'];
+export const AREA = ['park', 'forest', 'farm', 'grass', 'cemetery', 'industrial', 'residential', 'water', 'pitch', 'sand', 'square', 'orchard', 'scrub', 'cropland'];
 export const KIND = ['house', 'mosque', 'church', 'industrial', 'public', 'canopy'];
 export const ROAD = ['major', 'street', 'path', 'rail', 'steps'];
 
