@@ -1,10 +1,11 @@
 // Runs in the background (worker.js): reads a cell, paints its ground and builds its houses, so the map never has to wait.
+import { applyFix } from './fix.js';
 import * as THREE from 'three';
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { U, WALLS, ROOFS, ringArea, hash } from './geo.js';
 import { LAND, ROADC } from './colours.js';
-import { heightGrid, level } from './terrain.js';
+import { heightGrid, level, ramps } from './terrain.js';
 import { Builder, box2, rgb } from './shapes.js';
 import { SHOP, BALCONY, TILES, METAL, FLAT, GLOW } from './surfaces.js';
 import { streets, roadArrays } from './streets.js';
@@ -96,10 +97,11 @@ export async function buildCell(key, x, y, info, cm, size) {
     info ? json(`cells/${x}-${y}/cell.json?v=${info.v}`) : greyCell(x, y),
     info?.d ? json(`cells/${x}-${y}/details.json?v=${info.v}`) : null
   ]);
+  if (details?.fix) applyFix(cell, details.fix); // what people on the spot corrected
   let land = await rough;
   if (details?.ground) { // levelled ground needs a finer net; its outer edge still meets the neighbours' coarser one
     const F = 4, S = 64 * F, fine = await heightGrid(x, y, 1, S, 12); for (let i = 0; i <= S; i++) for (const [a, b] of [[i, 0], [i, S], [0, i], [S, i]]) fine.g[b * (S + 1) + a] = land.height(a / S, b / S);
-    level(S, fine.g, details.ground, cm, U); land = fine;
+    level(S, fine.g, details.ground, cm, U); ramps(S, fine.g, cell.r, cm, U); land = fine;
   }
   const k = cm / U, H = (px, pz) => land.height(px / cm, pz / cm), way = streets(cell, cm, k, H); kept.set(key, { cell, cm, H, clear: [] });
   // Buildings
@@ -109,7 +111,7 @@ export async function buildCell(key, x, y, info, cm, size) {
   const Q = 60, dense = new Map(), qk = (x, z) => Math.floor(x / Q) * 1000 + Math.floor(z / Q), kit = [];
   if (!cell.grey) for (const b of cell.b) { const a = Math.abs(ringArea(b[8])) * k * k, q = qk(b[8][0] * k, b[8][1] * k); dense.set(q, (dense.get(q) || 0) + a / (Q * Q)); }
   cell.b.forEach((b, idx) => {
-    if (b[0] && gone.has(b[0])) return;
+    if (b.gone || (b[0] && gone.has(b[0]))) return;
     const run = (q, way) => { q = q.map(v => v * k); if (ringArea(q) * way >= 0) return q; const o = []; for (let i = q.length - 2; i >= 0; i -= 2) o.push(q[i], q[i + 1]); return o; };
     const r = run(b[8], 1), yards = (b[9] || []).map(q => run(q, -1)); // courtyards run the other way, so their walls look inwards
     if (b[3] !== 5) way.solid(yards.length ? joined(r, yards) : r);
@@ -121,8 +123,8 @@ export async function buildCell(key, x, y, info, cm, size) {
     const roof = col(b[6], ROOFS), kind = b[3];
     if (kind === 5) B.flat(r, top, roof, 0, yards);
     else {
-      const o = box2(r), area = ringArea(r), big = area > 900 || yards.length > 0, floors = Math.round(h / 3), home = kind === 0 && area > 45, mx = o ? o.x : r[0], mz = o ? o.z : r[1], rd = home && floors > 1 ? way.front(mx, mz, 34) : null, crowd = dense.get(qk(mx, mz)) || 0;
-      const trade = rd && crowd > 0.14 && area < 2500 ? hash(seed + 's') : 1, balconies = home && !big && floors > 1 && area > 60 && hash(seed + 'b') < 0.72;
+      const o = box2(r), area = ringArea(r), big = area > 900 || yards.length > 0, floors = Math.round(h / 3), home = kind === 0 && area > 45, mx = o ? o.x : r[0], mz = o ? o.z : r[1], rd = home && (floors > 1 || b.fix?.shop) ? way.front(mx, mz, 34) : null, crowd = dense.get(qk(mx, mz)) || 0;
+      const trade = b.fix?.shop === true ? -1 : b.fix?.shop === false ? 1 : rd && crowd > 0.14 && area < 2500 ? hash(seed + 's') : 1, balconies = b.fix?.balcony ?? (home && !big && floors > 1 && area > 60 && hash(seed + 'b') < 0.72);
       const look = kind === 3 ? () => METAL : !home ? null : (ax, az, bx, bz) => {
         const L = Math.hypot(bx - ax, bz - az); if (L < 3.5) return 0; if (!rd) return balconies && L > 6 ? BALCONY : 0;
         const wx = (ax + bx) / 2, wz = (az + bz) / 2, q = way.front(wx, wz, 15), tx = q ? q[0] - wx : 0, tz = q ? q[1] - wz : 0, face = q && Math.abs((bx - ax) * tz - (bz - az) * tx) / (L * (q[2] || 1)) > 0.6 && (wx - mx) * tx + (wz - mz) * tz > 0; // this side looks at a street
@@ -151,8 +153,10 @@ export async function buildCell(key, x, y, info, cm, size) {
           if (hash(seed + 'c') < 0.6) { const p = at(hash(seed + 'q') * 1.8 - 0.9, -0.12); kit.push([2, p[0], p[1] - 0.2, p[2], -Math.atan2(o.dz, o.dx), 1]); }
           if (hash(seed + 'd') < 0.45) { const p = at(hash(seed + 'e') * 2 - 1, 0.03); kit.push([1, p[0], p[1] - 0.1, p[2], 0, 1]); }
         }
+      } else if (b[4] && o && !yards.length && area > 24 && B.wings(r, top, o, roof, TILES)) {
+        if (home && hash(seed + 'd') < 0.45) kit.push([1, o.x, top + Math.min(3.2, o.W * 0.2), o.z, 0, 1]);
       } else {
-        const bare = home && !big && hash(seed + 'f') < 0.6; // not every flat roof is painted tile red
+        const bare = home && !b.fix && !big && hash(seed + 'f') < (b[4] ? 0.2 : 0.6); // not every flat roof is painted tile red
         B.flat(r, top, bare ? rgb(ROOFS[[3, 4, 7][Math.floor(hash(seed + 'g') * 3)]]) : roof, FLAT);
         if (home && !big && o && area / o.A > 0.8 && area > 70) {
           const at = (s, t) => [o.x + o.dx * s * o.L - o.dz * t * o.W, top, o.z + o.dz * s * o.L + o.dx * t * o.W];

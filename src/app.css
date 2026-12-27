@@ -45,8 +45,19 @@ summary::-webkit-details-marker { display: none; }
 #plate h2 { font-size: 24px; line-height: 1.05; font-weight: 750; letter-spacing: -.015em; }
 #plate p, #card p, #card a { font-size: 14px; color: var(--mute); }
 #plate button { margin-top: 4px; }
-#card { right: 14px; bottom: 92px; }
+#card { right: 14px; bottom: 92px; max-height: calc(100vh - 160px); overflow-y: auto; }
 #card h2 { font-size: 17px; }
+.fix { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; font-size: 13px; width: 100%; }
+.fix > div { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.fix span { width: 74px; color: var(--mute); }
+.fix i { font-style: normal; min-width: 22px; text-align: center; font-weight: 600; }
+.fix button { padding: 5px 8px; font-size: 13px; border: 1px solid var(--line); border-radius: 3px; background: none; cursor: pointer; }
+.fix button.on { background: #26292b; color: #fff; }
+.fix .dots { display: flex; flex-wrap: wrap; gap: 4px; width: 206px; }
+.fix .dots button { width: 22px; height: 22px; padding: 0; }
+.fix .dots button.on { outline: 2px solid #ff5a1f; outline-offset: 1px; }
+.fix .dots input { width: 28px; height: 22px; padding: 0; border: 1px solid var(--line); }
+.fix small { color: var(--mute); min-height: 16px; }
 #tools { position: fixed; right: 14px; bottom: 44px; display: flex; gap: 8px; align-items: center; }
 #load { background: var(--paper); padding: 4px 9px; border-radius: 3px; font-size: 13px; color: var(--mute); }
 #modes { display: flex; }

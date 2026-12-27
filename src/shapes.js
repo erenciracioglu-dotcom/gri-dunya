@@ -47,6 +47,24 @@ export class Builder {
       if (Math.hypot(pa[0] - pb[0], pa[2] - pb[2]) > 0.05) { this.up(a, pb, pa, col, face); if (both) { this.tri(a, pb, pa, col, null, face); this.tri(a, pa, pb, col, null, face); } }
     }
   }
+  // Tiled roof over an L, T or stepped outline: a hipped roof on every wing, each as steep as its own width asks. False when the outline has slanted sides
+  wings(r, y, o, col, face = 0) {
+    const n = r.length / 2, P = [], X = [], Z = []; for (let i = 0; i < n; i++) { const a = r[i * 2] - o.x, b = r[i * 2 + 1] - o.z; P.push([a * o.dx + b * o.dz, -a * o.dz + b * o.dx]); }
+    for (let i = 0; i < n; i++) { const a = P[i], b = P[(i + 1) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l > 1.2 && Math.min(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])) > l * 0.27) return false; }
+    const lines = (q, out) => { for (const v of P.map(p => p[q]).sort((a, b) => a - b)) if (!out.length || v - out.at(-1) > 0.9) out.push(v); }; lines(0, X); lines(1, Z);
+    const I = X.length - 1, J = Z.length - 1; if (I < 1 || J < 1 || I * J > 80) return false;
+    const inn = (x, z) => { let c = false; for (let i = 0, j = n - 1; i < n; j = i++) if ((P[i][1] > z) !== (P[j][1] > z) && x < ((P[j][0] - P[i][0]) * (z - P[i][1])) / (P[j][1] - P[i][1]) + P[i][0]) c = !c; return c; };
+    const full = []; for (let j = 0; j < J; j++) for (let i = 0; i < I; i++) full.push(inn((X[i] + X[i + 1]) / 2, (Z[j] + Z[j + 1]) / 2));
+    const all = []; for (let a = 0; a < I; a++) for (let c = 0; c < J; c++) { let reach = I; for (let d = c; d < J; d++) { let b = a; while (b < reach && full[d * I + b]) b++; reach = b; if (b === a) break; all.push([a, b, c, d + 1]); } }
+    const size = (i, j) => (X[i + 1] - X[i]) * (Z[j + 1] - Z[j]), done = new Set();
+    for (let w = 0; w < 7; w++) {
+      let best = null, gain = 1.5; for (const q of all) { let g = 0, t = 0; for (let j = q[2]; j < q[3]; j++) for (let i = q[0]; i < q[1]; i++) { t += size(i, j); if (!done.has(j * I + i)) g += size(i, j); } if (g > 1.5 && g + t * 0.01 > gain) { gain = g + t * 0.01; best = q; } }
+      if (!best) break; for (let j = best[2]; j < best[3]; j++) for (let i = best[0]; i < best[1]; i++) done.add(j * I + i);
+      const x0 = X[best[0]], x1 = X[best[1]], z0 = Z[best[2]], z1 = Z[best[3]], at = (s, t) => [o.x + s * o.dx - t * o.dz, o.z + s * o.dz + t * o.dx], L = x1 - x0, W = z1 - z0, [cx, cz] = at((x0 + x1) / 2, (z0 + z1) / 2);
+      this.hipRoof([...at(x0, z0), ...at(x1, z0), ...at(x1, z1), ...at(x0, z1)], y, L >= W ? { L, W, x: cx, z: cz, dx: o.dx, dz: o.dz } : { L: W, W: L, x: cx, z: cz, dx: -o.dz, dz: o.dx }, col, face);
+    }
+    this.flat(r, y, col); return true;
+  }
   // Primitive with its base centre at (x,y,z), size [w,h,d], turned by deg around the vertical
   // more: to = the other end of a beam; top = how wide the upper end of a box or cylinder is, compared with its base
   part(shape, [x, y, z], [w, h, d], deg, hex, windows, seed = 0, more = {}) {

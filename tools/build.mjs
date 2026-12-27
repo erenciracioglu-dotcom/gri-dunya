@@ -21,7 +21,7 @@ for (const id of fs.existsSync(CELLS) ? fs.readdirSync(CELLS).sort() : []) {
   if (files.includes('details.json')) {
     const r2 = fs.readFileSync(path.join(dir, 'details.json')), dj = JSON.parse(r2); h.update(r2);
     if (r2.length > LIMITS.detailBytes) problems.push(`cells/${id}: details.json is too big`);
-    problems.push(...checkDetails(dj, id)); d = dj.models?.length || 0;
+    problems.push(...checkDetails(dj, id)); d = dj.models?.length || (dj.fix?.length ? 1 : 0);
   }
   cells[id] = { place: c.place, by: c.by, ...(c.link && { link: c.link }), added: c.added, n: c.b.length, ...(d && { d }), v: h.digest('hex').slice(0, 8) };
   const key = c.place + '|' + c.by, p = places.get(key) || { name: c.place, by: [], cells: 0, buildings: 0, added: c.added, at: [] };
@@ -57,7 +57,22 @@ console.log(`${Object.keys(cells).length} cells, ${index.places.length} places, 
 
 if (process.argv.includes('--serve')) {
   const port = +(process.env.PORT || 5188), types = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css', json: 'application/json', svg: 'image/svg+xml', webp: 'image/webp', woff2: 'font/woff2' };
+  // Corrections made by clicking a building on this computer: written to details.json, checked like everything else
+  const correct = body => {
+    const { cell: id, fix, wipe } = JSON.parse(body), dir = path.join(CELLS, String(id)); if (!/^\d+-\d+$/.test(id) || !fs.existsSync(path.join(dir, 'cell.json'))) throw new Error('no such cell');
+    const raw = fs.readFileSync(path.join(dir, 'cell.json')), f = path.join(dir, 'details.json'), d = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : { v: 1, by: JSON.parse(raw).by, models: [] };
+    d.fix = (d.fix || []).filter(o => o.at.join() !== fix.at.join()); if (!wipe && Object.keys(fix).length > 1) d.fix.push(fix); if (!d.fix.length) delete d.fix;
+    const bad = checkDetails(d, id); if (bad.length) throw new Error(bad[0]);
+    const empty = !d.fix && !d.models.length && !d.ground, text = JSON.stringify(d), h = createHash('sha256').update(raw); if (empty) { fs.rmSync(f, { force: true }); fs.rmSync(path.join(DIST, 'cells', id, 'details.json'), { force: true }); } else { fs.writeFileSync(f, text); fs.writeFileSync(path.join(DIST, 'cells', id, 'details.json'), text); h.update(text); }
+    const v = h.digest('hex').slice(0, 8), n = empty ? 0 : d.models.length || 1, p = path.join(DIST, 'index.json'), x = JSON.parse(fs.readFileSync(p, 'utf8')), e = x.cells[id]; x.cells[id] = [e[0], e[1], v, ...(n ? [n] : [])]; fs.writeFileSync(p, JSON.stringify(x));
+    return { v, d: n || undefined };
+  };
   http.createServer((q, s) => {
+    if (q.url.split('?')[0] === '/fix') {
+      if (q.method !== 'POST') { s.writeHead(200); return s.end('ok'); }
+      if (![`http://localhost:${port}`, `http://127.0.0.1:${port}`].includes(q.headers.origin)) { s.writeHead(403); return s.end('other site'); } // no other page may write here
+      let b = ''; q.on('data', c => { b += c; if (b.length > 1e4) q.destroy(); }); q.on('end', () => { try { const r = JSON.stringify(correct(b)); s.writeHead(200, { 'Content-Type': 'application/json' }); s.end(r); } catch (e) { s.writeHead(400); s.end(e.message); } }); return;
+    }
     let f = path.normalize(path.join(DIST, decodeURIComponent(q.url.split('?')[0]))); if (f === DIST || f === DIST + path.sep) f = path.join(DIST, 'index.html');
     if (!f.startsWith(DIST + path.sep) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { s.writeHead(404); return s.end(); }
     s.writeHead(200, { 'Content-Type': types[path.extname(f).slice(1)] || 'application/octet-stream', 'Cache-Control': 'no-store' }); fs.createReadStream(f).pipe(s);

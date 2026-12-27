@@ -59,6 +59,21 @@ export function level(S, g, list, cm, U) {
     }
   }
 }
+// Streets that cross levelled ground come down gently: where one would fall off an edge, its height is spread over a longer
+// stretch, and the land beside it follows. roads = [[kind, width in dm, [x, z, ...]], ...] in cell units
+export function ramps(S, g, roads, cm, U, most = 0.09) {
+  const k = cm / U, at = slope(S, g), cut = [];
+  for (const [kind, wide, q] of roads) {
+    if (kind > 1) continue; const p = []; for (let i = 0; i + 3 < q.length; i += 2) { const a = q[i] * k, b = q[i + 1] * k, dx = q[i + 2] * k - a, dz = q[i + 3] * k - b, n = Math.max(1, Math.round(Math.hypot(dx, dz) / 5)); for (let j = 0; j < n; j++) p.push([a + (dx * j) / n, b + (dz * j) / n]); } p.push([q.at(-2) * k, q.at(-1) * k]);
+    const h = p.map(([x, z]) => at(x / cm, z / cm)), old = h.slice(), d = p.map((v, i) => (i ? Math.hypot(v[0] - p[i - 1][0], v[1] - p[i - 1][1]) : 0)), out = p.map(([x, z]) => x < 12 || z < 12 || x > cm - 12 || z > cm - 12); let steep = false;
+    for (let i = 1; i < h.length; i++) if (Math.abs(h[i] - h[i - 1]) > 0.2 * d[i] && d[i] > 1) steep = true; if (!steep) continue;
+    for (let t = 0; t < 900; t++) { let moved = 0; for (let i = 1; i < h.length; i++) { const e = h[i] - h[i - 1], m = most * d[i], x = Math.abs(e) - m; if (x <= 0.002) continue; const c = (Math.sign(e) * x) / 2; moved = Math.max(moved, x); if (!out[i]) h[i] -= out[i - 1] ? c * 2 : c; if (!out[i - 1]) h[i - 1] += out[i] ? c * 2 : c; } if (moved < 0.02) break; }
+    h.forEach((v, i) => { if (Math.abs(v - old[i]) > 0.1) cut.push([p[i][0], p[i][1], v, wide / 20 + 5]); });
+  }
+  if (!cut.length) return; const near = new Float32Array(g.length).fill(1e9), to = new Float32Array(g.length), step = cm / S, R = 26;
+  for (const [x, z, y, hw] of cut) for (let j = Math.max(1, Math.ceil((z - hw - R) / step)); j <= Math.min(S - 1, (z + hw + R) / step); j++) for (let i = Math.max(1, Math.ceil((x - hw - R) / step)); i <= Math.min(S - 1, (x + hw + R) / step); i++) { const m = Math.max(0, Math.hypot(i * step - x, j * step - z) - hw), o = j * (S + 1) + i; if (m < near[o] - 0.01) { near[o] = m; to[o] = y; } }
+  for (let o = 0; o < g.length; o++) if (near[o] < R) { const t = near[o] / R, e = t * t * (3 - 2 * t); g[o] = to[o] + (g[o] - to[o]) * e; }
+}
 // Height at u, v in 0..1, on the same triangles the mesh uses
 export function slope(S, g) {
   return (u, v) => {

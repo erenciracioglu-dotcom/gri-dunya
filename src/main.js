@@ -6,6 +6,7 @@ import { makeCell, farCell, blockMesh, night } from './cell.js';
 import { moveWater, skyColours } from './water.js';
 import { makeCar } from './car.js';
 import { T, lang, setLang } from './text.js';
+import { canEdit, panel, mark } from './edit.js';
 
 const REPO = 'https://github.com/erenciracioglu-dotcom/gri-dunya';
 const $ = id => document.getElementById(id);
@@ -204,7 +205,7 @@ addEventListener('keydown', e => {
   if (mode === 'city' && (e.code === 'Space' || e.code.startsWith('Arrow'))) e.preventDefault();
   if (!e.repeat && mode === 'city') {
     if (/^Digit[1-4]$/.test(e.code)) setMove(MOVES[e.code[5] - 1]);
-    if (e.code === 'Escape') { $('card').hidden = true; setMove('map'); }
+    if (e.code === 'Escape') { $('card').hidden = true; if (canEdit) mark(scene, null); setMove('map'); }
     if (move === 'car' && e.code === 'KeyR') spawn(P.x, P.z);
     if (move === 'car' && e.code === 'KeyV') { inside = !inside; wake(); }
   }
@@ -379,9 +380,14 @@ function click(e) {
   const b = c.cell.b[it], name = b[7] >= 0 ? c.cell.names[b[7]] : T.kinds[b[3]], h = (b[1] / 10).toLocaleString(lang === 'tr' ? 'tr-TR' : 'en-GB', { maximumFractionDigits: 1 });
   const lines = [T.height(h, b[2]), T.by(c.cell.by)]; if (b[3] === 1 || b[3] === 2) lines.push(T.symbolic); else if (b[3] === 0) lines.push(T.trim);
   let link = null; if (b[0]) { link = el('a', '', T.osm); link.href = `https://www.openstreetmap.org/${{ w: 'way', r: 'relation', n: 'node' }[b[0][0]]}/${b[0].slice(1)}`; link.target = '_blank'; link.rel = 'noopener'; }
-  card(name, lines, link ? [link] : []);
+  card(name, canEdit ? [] : lines, [...(link ? [link] : []), ...(canEdit ? [panel(c, it, (id, info) => redraw(id, info, it))] : [])]); if (canEdit) mark(scene, c, b, O.cm);
 }
-function card(title, lines, extra = []) { const c = $('card'); c.replaceChildren(el('h2', '', title), ...lines.map(l => el('p', '', l)), ...extra); c.hidden = false; }
+// Draws one cell again after a correction and puts it in place of the old one
+function redraw(id, info, i) {
+  Object.assign(index.cells[id], info); const o = O, [x, y] = id.split('-').map(Number);
+  return makeCell(x, y, index.cells[id], o.cm, 2048).then(c => new Promise(yes => arrive(c, () => { if (O !== o) { c.dispose(); return yes(c.cell); } if (live.has(id)) drop(id); c.group.position.set((x - o.x) * o.cm, 0, (y - o.y) * o.cm); live.set(id, c); scene.add(c.group); sink(); lateShadow = true; mark(scene, c, c.cell.b[i], o.cm); stream(); yes(c.cell); })));
+}
+function card(title, lines, extra = []) { const c = $('card'); if (canEdit) mark(scene, null); c.replaceChildren(el('h2', '', title), ...lines.map(l => el('p', '', l)), ...extra); c.hidden = false; }
 
 /* ---------- Plate, places, contribute ---------- */
 let plateKey = '';

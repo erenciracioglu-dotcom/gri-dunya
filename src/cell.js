@@ -54,7 +54,7 @@ export async function makeCell(x, y, info, cm, size) {
     for (let i = 0; i < n; i++) {
       const px = T[i * 4], pz = T[i * 4 + 1], q = T[i * 4 + 2], s = T[i * 4 + 3];
       t.setMatrixAt(i, M.compose(new THREE.Vector3(px, H(px, pz), pz), Q.setFromAxisAngle(Y, q * 40), new THREE.Vector3(s, Math.max(s, 1.6 + q) * (1 + q * 0.4), s)));
-      t.setColorAt(i, c.setHSL(0.24 + q * 0.07, 0.27, 0.3 + q * 0.1));
+      t.setColorAt(i, c.setHSL(0.23 + q * 0.06, 0.36, 0.2 + q * 0.1));
     }
     t.castShadow = t.receiveShadow = true; group.add(t);
   }

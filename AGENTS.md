@@ -90,6 +90,7 @@ What the checker also looks at: each cell must contain at least 60% of the build
 
 - `"bare": true` in a `drive` entry: people can walk or drive there, but nothing is drawn. Use it for piers and quays that you model yourself.
 - `ground` (optional, next to `models`): levelled land, `[{ "p": [x, z, x, z, ...], "y": 10, "edge": 30 }]`. `p` is a polygon in cell units, `y` the height above the sea in metres, `edge` how many metres the slope around it takes. For harbours, dams and large building sites that the open height data shows as they were before.
+- `fix` (optional, next to `models`): corrections to single buildings by someone who knows the place, `[{ "at": [x, y], "floors": 3, "roof": 1, "tiles": 0, "wall": "#e9d6a8", "kind": 0, "shop": true, "balcony": false }]`. `at` is a point inside the outline in cell units; everything else is optional. `roof` is 1 for tiled and 0 for flat, `tiles` and `wall` are an index into the colour tables of `src/geo.js` or `#rrggbb`, `"gone": true` removes a building that does not exist, `"name"` names one. You need not write these by hand: `node tools/build.mjs --serve`, open http://localhost:5188, click a building, and the card has buttons that write them.
 - `node tools/ground.mjs lat,lon` prints the height of the land at a point.
 
 ## cell.json, in case you need it

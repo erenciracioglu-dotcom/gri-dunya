@@ -65,8 +65,16 @@ const centred = r => { let x = 0, y = 0; for (let i = 0; i < r.length; i += 2) {
 export function checkDetails(d, id) {
   const out = [], w = `cells/${id}/details`;
   if (!parseId(id)) out.push(`${w}: bad folder name`);
-  if (!keys(d, ['v', 'by', 'models'], ['ground'], w, out)) return out;
+  if (!keys(d, ['v', 'by', 'models'], ['ground', 'fix'], w, out)) return out;
   if (d.ground !== undefined && !(Array.isArray(d.ground) && d.ground.length <= 20 && d.ground.every(g => g && Object.keys(g).sort().join() === 'edge,p,y' && isNum(g.y, 0, 5000) && isNum(g.edge, 1, 300) && pts(g.p, 6, -U, 2 * U) && g.p.length <= 400))) out.push(`${w}: bad ground`);
+  if (d.fix !== undefined && !(Array.isArray(d.fix) && d.fix.length <= 5000)) out.push(`${w}: bad fix`);
+  else for (const [i, f] of (d.fix || []).entries()) {
+    const k = `${w} fix ${i}`, tint = (v, n) => v === undefined || isInt(v, 0, n - 1) || (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)), yes = v => v === undefined || typeof v === 'boolean'; if (out.length > 30) break;
+    if (!keys(f, ['at'], ['floors', 'kind', 'roof', 'wall', 'tiles', 'shop', 'balcony', 'gone', 'name'], k, out)) continue;
+    if (!(Array.isArray(f.at) && f.at.length === 2 && f.at.every(v => isInt(v, -600, U + 600)))) out.push(`${k}: "at" is a point inside the building, in cell units`);
+    if ((f.floors !== undefined && !isInt(f.floors, 1, 60)) || (f.kind !== undefined && !isInt(f.kind, 0, 5)) || (f.roof !== undefined && !isInt(f.roof, 0, 1)) || !tint(f.wall, 14) || !tint(f.tiles, 8) || !yes(f.shop) || !yes(f.balcony) || !yes(f.gone)) out.push(`${k}: bad value`);
+    if (f.name !== undefined && (!text(f.name, 80) || ADDRESS.test(f.name))) out.push(`${k}: bad name`);
+  }
   if (d.v !== 1) out.push(`${w}: v must be 1`);
   if (typeof d.by !== 'string' || !NICK.test(d.by)) out.push(`${w}: bad "by"`);
   if (!Array.isArray(d.models) || d.models.length > 400) { out.push(`${w}: at most 400 models`); return out; }
