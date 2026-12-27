@@ -87,7 +87,7 @@ export function checkDetails(d, id) {
       const q = `${k} part ${j}`; if (out.length > 30) return;
       if (!keys(p, ['shape', 'pos', 'size', 'color'], ['turn', 'windows'], q, out)) return;
       if (!SHAPES.includes(p.shape)) out.push(`${q}: unknown shape`);
-      if (!Array.isArray(p.pos) || p.pos.length !== 3 || !p.pos.every(v => isNum(v, -600, 900))) out.push(`${q}: bad pos`);
+      if (!Array.isArray(p.pos) || p.pos.length !== 3 || !p.pos.every(v => isNum(v, -1500, 1500))) out.push(`${q}: bad pos`);
       if (!Array.isArray(p.size) || p.size.length !== 3 || !p.size.every(v => isNum(v, 0.02, 900))) out.push(`${q}: bad size`);
       if (typeof p.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(p.color)) out.push(`${q}: bad color`);
       if (p.turn !== undefined && !isNum(p.turn, -360, 360)) out.push(`${q}: bad turn`);

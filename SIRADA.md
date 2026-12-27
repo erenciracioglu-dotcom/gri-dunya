@@ -8,8 +8,10 @@ Harita sahibinin iş listesi. Artan kota olduğunda "haydi Çanakkale'yi ekle" y
 **Kota çoksa:** aşağıdaki elle modelleme işlerinden al. Asıl güzelleştiren onlar.
 
 ## Yeni yerler
-- [ ] Çanakkale merkez (binalarının çoğu Overture'dan gelecek; saat kulesi, Çimenlik Kalesi, kordon elle)
-- [ ] Karabiga
+- [x] Çanakkale, Lapseki, Karabiga ve Biga ile aralarındaki yollar
+- [x] 1915 Çanakkale Köprüsü (elle)
+- [ ] Çanakkale: saat kulesi, Çimenlik Kalesi, Truva atı, kordon elle
+- [ ] Köprünün üstünden arabayla geçiş (araba şu an yalnız yerde gidiyor)
 - [ ] Bozcaada
 - [ ] Gelibolu
 - [ ] Assos / Behramkale

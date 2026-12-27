@@ -2,7 +2,11 @@
 
 **[Open the map](https://erenciracioglu-dotcom.github.io/gri-dunya/)**
 
-![Biga, the first coloured town](docs/biga.jpg)
+![Çanakkale, one of the first coloured towns](docs/canakkale.jpg)
+
+The first coloured area is the Çanakkale, Lapseki, Biga and Karabiga corner of Türkiye, joined by its real roads, with the 1915 Çanakkale Bridge modelled by hand.
+
+![The 1915 Çanakkale Bridge](docs/kopru.jpg)
 
 A real 3D map of the whole world that starts out grey. Pick a town, a neighbourhood or a village, let your own AI agent colour it in from open data, and your name stays on it.
 

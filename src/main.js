@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { MapControls } from 'three/addons/controls/MapControls.js';
 import { lon2x, lat2y, x2lon, y2lat, cellMeters, U } from './geo.js';
 import { heightGrid } from './terrain.js';
-import { makeCell, night } from './cell.js';
+import { makeCell, farCell, night } from './cell.js';
 import { makeCar } from './car.js';
 import { T, lang, setLang } from './text.js';
 
@@ -43,7 +43,7 @@ let gyaw = -(places[0]?.lon ?? 30) * Math.PI / 180 + 0.25, gpitch = 0.55, gdist 
 /* ---------- City ---------- */
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(50, 1, 1, 90000);
 const HAZE = { day: new THREE.Color('#dfe3e4'), dusk: new THREE.Color('#6d6f80') };
-scene.fog = new THREE.FogExp2(HAZE.day.clone(), 0.000034); scene.background = scene.fog.color;
+scene.fog = new THREE.FogExp2(HAZE.day.clone(), 0.000024); scene.background = scene.fog.color;
 const sky = new THREE.Mesh(new THREE.SphereGeometry(70000, 32, 16), new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { lo: { value: scene.fog.color }, hi: { value: new THREE.Color('#9fb9c8') } },
   vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -53,29 +53,35 @@ const hemi = new THREE.HemisphereLight('#e8f0f5', '#b7ad98', 1.5), sun = new THR
 sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6; scene.add(hemi, sun, sun.target);
 const sunDir = new THREE.Vector3();
 const controls = new MapControls(camera, renderer.domElement);
-Object.assign(controls, { enableDamping: true, dampingFactor: 0.09, maxPolarAngle: 1.52, minDistance: 12, maxDistance: 9000, zoomToCursor: true, enabled: false, mouseButtons: { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN } });
+Object.assign(controls, { enableDamping: true, dampingFactor: 0.09, maxPolarAngle: 1.52, minDistance: 12, maxDistance: 32000, zoomToCursor: true, enabled: false, mouseButtons: { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN } });
 controls.addEventListener('change', touch);
 
 let O = null; // origin: { x, y (cells), cm, far }
 const live = new Map(), busy = new Set(), failed = new Map();
+const distant = new Map(), busyFar = new Set(); // coloured cells further out, as pictures only
+const dropFar = k => { const c = distant.get(k); if (c) { scene.remove(c.group); c.dispose(); distant.delete(k); } };
 const world = (lat, lon) => new THREE.Vector3((lon2x(lon) - O.x) * O.cm, 0, (lat2y(lat) - O.y) * O.cm);
 const where = p => [y2lat(p.z / O.cm + O.y), x2lon(p.x / O.cm + O.x)];
 const ground = (x, z) => { const cx = x / O.cm + O.x, cy = z / O.cm + O.y, c = live.get(Math.floor(cx) + '-' + Math.floor(cy)); return c ? c.H((cx % 1) * O.cm, (cy % 1) * O.cm) : O.far ? O.far.at(cx, cy) : 0; };
 
 function drop(k) { const c = live.get(k); if (c) { scene.remove(c.group); c.dispose(); live.delete(k); } }
 async function setOrigin(lat, lon) {
-  for (const k of [...live.keys()]) drop(k);
+  for (const k of [...live.keys()]) drop(k); for (const k of [...distant.keys()]) dropFar(k);
   if (O?.mesh) { scene.remove(O.mesh); O.mesh.geometry.dispose(); }
   failed.clear();
   const o = (O = { x: Math.floor(lon2x(lon)), y: Math.floor(lat2y(lat)), cm: cellMeters(lat), id: Math.random() });
-  // Distant land, about 60 km around, so there is always a horizon
-  const S = 200, W = 64, x0 = o.x - W / 2, y0 = o.y - W / 2, g = await heightGrid(x0, y0, W, S, 10);
+  return horizon(o, o.x, o.y);
+}
+// Distant land, about 60 km around, so there is always a horizon. Rebuilt around the traveller on long trips.
+async function horizon(o, hx, hy) {
+  const S = 200, W = 64, x0 = hx - W / 2, y0 = hy - W / 2, g = await heightGrid(x0, y0, W, S, 10);
   if (O !== o) return false;
   const geo = new THREE.PlaneGeometry(W * o.cm, W * o.cm, S, S); geo.rotateX(-Math.PI / 2); geo.translate((x0 + W / 2 - o.x) * o.cm, 0, (y0 + W / 2 - o.y) * o.cm);
   const p = geo.attributes.position, col = new Float32Array(p.count * 3), land = new THREE.Color('#dcdcda'), sea = new THREE.Color('#bcc5ca');
   for (let i = 0; i < p.count; i++) { const h = g.g[i], c = h < 0.6 ? sea : land; p.setY(i, h); col.set([c.r, c.g, c.b], i * 3); }
   geo.computeVertexNormals(); geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  o.farGeo = g; o.mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 8 }));
+  if (o.mesh) { scene.remove(o.mesh); o.mesh.geometry.dispose(); }
+  o.hx = hx; o.hy = hy; o.moving = false; o.farGeo = g; o.mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 8 }));
   o.far = { at: (cx, cy) => g.height((cx - x0) / W, (cy - y0) / W) }; scene.add(o.mesh); sink(); return true;
 }
 // Push the coarse land below the detailed cells
@@ -83,14 +89,25 @@ function sink() {
   const p = O.mesh.geometry.attributes.position;
   for (let i = 0; i < p.count; i++) {
     const cx = p.getX(i) / O.cm + O.x, cy = p.getZ(i) / O.cm + O.y; let near = false;
-    for (const c of live.values()) if (cx > c.x - 0.4 && cx < c.x + 1.4 && cy > c.y - 0.4 && cy < c.y + 1.4) { near = true; break; }
+    for (const m of [live, distant]) for (const c of m.values()) if (cx > c.x - 0.4 && cx < c.x + 1.4 && cy > c.y - 0.4 && cy < c.y + 1.4) { near = true; break; }
     p.setY(i, O.farGeo.g[i] - (near ? 70 : 2));
   }
   p.needsUpdate = true;
 }
+let settled = 0;
 function stream() {
+  if (busy.size || busyFar.size) settled = performance.now();
   if (mode !== 'city' || !O?.mesh) return;
-  const t = controls.target, cx = t.x / O.cm + O.x, cy = t.z / O.cm + O.y, alt = camera.position.distanceTo(t), R = alt > 3500 ? 3.6 : 2.6, want = [];
+  const t = controls.target, cx = t.x / O.cm + O.x, cy = t.z / O.cm + O.y, alt = camera.position.distanceTo(t), R = alt > 9000 ? 1.2 : alt > 3500 ? 3.6 : 2.6, want = [];
+  if (!O.moving && Math.hypot(cx - O.hx, cy - O.hy) > 12) { O.moving = true; horizon(O, Math.floor(cx), Math.floor(cy)).then(touch, () => { O.moving = false; }); }
+  const RF = alt > 2200 ? Math.min(26, 8 + alt / 1100) : 6, far = [];
+  for (const k in index.cells) { const [x, y] = k.split('-').map(Number), d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy); if (d < RF && !live.has(k) && !distant.has(k) && !busyFar.has(k)) far.push([d, k, x, y]); }
+  for (const [k, c] of distant) if (live.has(k) || Math.hypot(c.x + 0.5 - cx, c.y + 0.5 - cy) > RF + 3) { dropFar(k); touch(); }
+  far.sort((a, b) => a[0] - b[0]);
+  for (const [, k, x, y] of far.slice(0, Math.max(0, 6 - busyFar.size))) {
+    busyFar.add(k); const o = O;
+    farCell(x, y, index.cells[k], o.cm).then(c => { busyFar.delete(k); if (O !== o || live.has(k)) return c.dispose(); c.group.position.set((x - o.x) * o.cm, 0, (y - o.y) * o.cm); distant.set(k, c); scene.add(c.group); sink(); touch(); }).catch(() => busyFar.delete(k));
+  }
   for (let y = Math.floor(cy - R); y <= cy + R; y++) for (let x = Math.floor(cx - R); x <= cx + R; x++) {
     const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy), k = x + '-' + y;
     if (d < R + 0.2 && !live.has(k) && !busy.has(k) && (failed.get(k) || 0) < 3) want.push([d - (index.cells[k] ? 1.5 : 0), k, x, y]);
@@ -101,10 +118,10 @@ function stream() {
     busy.add(k); const o = O;
     makeCell(x, y, index.cells[k], o.cm).then(c => {
       busy.delete(k); if (O !== o) return c.dispose();
-      c.group.position.set((x - o.x) * o.cm, 0, (y - o.y) * o.cm); live.set(k, c); scene.add(c.group); sink(); shadow = true; touch(); stream();
+      c.group.position.set((x - o.x) * o.cm, 0, (y - o.y) * o.cm); live.set(k, c); scene.add(c.group); dropFar(k); sink(); shadow = true; touch(); stream();
     }).catch(e => { busy.delete(k); failed.set(k, (failed.get(k) || 0) + 1); console.warn(k, e.message); });
   }
-  $('load').hidden = !busy.size;
+  $('load').hidden = !busy.size && !busyFar.size; scene.fog.density = 0.000024 * Math.min(1, 5000 / alt); // clearer air the higher you are
   const low = move === 'walk' || move === 'car' || camera.position.y - ground(camera.position.x, camera.position.z) < 260;
   for (const c of live.values()) if (c.surface(low && Math.hypot(c.x + 0.5 - cx, c.y + 0.5 - cy) < 1.3)) touch();
   for (const c of live.values()) if (c.sharpen(alt < 1100 && Math.floor(cx) === c.x && Math.floor(cy) === c.y)) touch();
@@ -327,7 +344,7 @@ setInterval(() => {
   if (mode !== 'city' || move !== 'map' || flight || !O) return; const d = camera.position.clone().sub(controls.target), r = d.length(), [lat, lon] = where(controls.target);
   const h = `#${lat.toFixed(5)},${lon.toFixed(5)},${Math.round(r)},${Math.round(((Math.atan2(d.x, -d.z) * 180) / Math.PI + 360) % 360)},${Math.round((Math.asin(d.y / r) * 180) / Math.PI)}`; if (h !== location.hash) history.replaceState(null, '', h);
 }, 900);
-function fromHash() { const m = location.hash.slice(1).split(',').map(Number); if (m.length >= 2 && m.every(isFinite) && Math.abs(m[0]) < 84) { go(m[0], m[1], { dist: Math.min(9000, Math.max(15, m[2] || 1150)), dir: m[3] ?? 200, tilt: m[4] ?? 38, still: true }); return true; } }
+function fromHash() { const m = location.hash.slice(1).split(',').map(Number); if (m.length >= 2 && m.every(isFinite) && Math.abs(m[0]) < 84) { go(m[0], m[1], { dist: Math.min(32000, Math.max(15, m[2] || 1150)), dir: m[3] ?? 200, tilt: m[4] ?? 38, still: true }); return true; } }
 addEventListener('hashchange', fromHash); if (!fromHash()) document.body.dataset.mode = 'globe';
 let last = performance.now();
 renderer.setAnimationLoop(now => {
@@ -342,4 +359,4 @@ renderer.setAnimationLoop(now => {
   steer(dt); if (now - awake < 900) dirty = true; if (!dirty) return; dirty = false; sky.position.copy(camera.position); light(); renderer.render(scene, camera);
 });
 // For the screenshot test
-window.__gd = { get ready() { return (mode === 'globe' && !location.hash) || (live.size > 8 && !busy.size); }, get info() { return { mode, cells: live.size, coloured: [...live.values()].filter(c => !c.cell.grey).length, failed: [...failed], calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, setMove, setDusk, touch, keys, P, ride, spawn, camera };
+window.__gd = { get ready() { return (mode === 'globe' && !location.hash) || (live.size > 2 && !busy.size && !busyFar.size && performance.now() - settled > 700); }, get info() { return { mode, cells: live.size, coloured: [...live.values()].filter(c => !c.cell.grey).length, failed: [...failed], calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, setMove, setDusk, touch, keys, P, ride, spawn, camera };

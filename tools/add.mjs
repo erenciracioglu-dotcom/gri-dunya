@@ -2,6 +2,7 @@
 //   node tools/add.mjs "Biga, Çanakkale" --name Biga --by eren
 // Options: --max 12 (cells), --radius 3 (cells each way), --floors 5 (tallest guessed
 // building), --palette anadolu|ege|beyaz|tas|tugla, --at lat,lon, --cells x-y,x-y
+//          --box x0-y0-x1-y1 (read data for this whole block, so neighbouring runs share one download)
 //          --osm-only (skip Overture), --rebuild (map owner only: overwrite own cells)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -51,8 +52,7 @@ if (opt('cells')) {
   cells = [];
   for (let y = cy - R; y <= cy + R; y++) for (let x = cx - R; x <= cx + R; x++) cells.push([x, y]);
 }
-const x0 = Math.min(...cells.map(c => c[0])), x1 = Math.max(...cells.map(c => c[0])) + 1;
-const y0 = Math.min(...cells.map(c => c[1])), y1 = Math.max(...cells.map(c => c[1])) + 1;
+const [x0, y0, x1, y1] = opt('box') ? opt('box').split('-').map(Number) : [Math.min(...cells.map(c => c[0])), Math.min(...cells.map(c => c[1])), Math.max(...cells.map(c => c[0])) + 1, Math.max(...cells.map(c => c[1])) + 1];
 const box = { w: x2lon(x0), e: x2lon(x1), n: y2lat(y0), s: y2lat(y1) };
 const cm = cellMeters(lat), m2u = U / cm;
 
@@ -67,7 +67,7 @@ const key = `${x0}-${y0}-${x1}-${y1}`;
 log(`Reading OpenStreetMap for ${cells.length} candidate cells...`);
 const osm = await cached('osm-' + key, async () => {
   const b = `${box.s},${box.w},${box.n},${box.e}`;
-  const q = `[out:json][timeout:180];(way[building](${b});relation[building](${b});way[highway](${b});way[railway~"^(rail|tram|light_rail)$"](${b});way[waterway](${b});way[landuse](${b});way[leisure](${b});way[natural~"^(wood|scrub|beach|sand|grassland)$"](${b});way[amenity](${b});way["place"="square"](${b});node[natural=tree](${b});node[amenity=place_of_worship](${b}););out tags geom;`;
+  const q = `[out:json][timeout:300][maxsize:1073741824];(way[building](${b});relation[building](${b});way[highway](${b});way[railway~"^(rail|tram|light_rail)$"](${b});way[waterway](${b});way[landuse](${b});way[leisure](${b});way[natural~"^(wood|scrub|beach|sand|grassland)$"](${b});way[amenity](${b});way["place"="square"](${b});node[natural=tree](${b});node[amenity=place_of_worship](${b}););out tags geom;`;
   const r = await get('https://overpass-api.de/api/interpreter', { method: 'POST', body: new URLSearchParams({ data: q }) });
   const j = await r.json();
   if (j.remark) throw new Error('Overpass: ' + j.remark);
@@ -248,7 +248,7 @@ const areaKind = t => {
 };
 const roadKind = t => {
   if (t.railway) return [3, 30];
-  const h = t.highway; if (!h || t.tunnel === 'yes' || t.area === 'yes') return null;
+  const h = t.highway; if (!h || t.tunnel === 'yes' || t.area === 'yes' || t['bridge:structure'] === 'suspension') return null; // big bridges hang above the ground, they are modelled by hand
   const big = /^(motorway|trunk|primary|secondary|tertiary)/.test(h), lanes = parseInt(t.lanes);
   // Lane count decides the width when it is known; one side of a divided road is not as wide as a whole road
   if (big && lanes > 0 && lanes < 9) return [/^tertiary/.test(h) ? 1 : 0, Math.round(lanes * 33 + 12)];
@@ -271,6 +271,10 @@ const inWater = (b, l, a) => {
 };
 const order = [6, 5, 2, 1, 3, 9, 0, 4, 10, 8, 7];
 const ofm = (await (await get('https://tiles.openfreemap.org/planet')).json()).tiles[0];
+for (const e of osm.elements) if (e.type === 'way' && e.geometry && !e.tags?.building) { // once per way, then a quick look decides which cells need it
+  e.line = e.geometry.flatMap(p => [gx(p.lon), gy(p.lat)]); let a = 1e12, b = 1e12, c = -1e12, d = -1e12;
+  for (let i = 0; i < e.line.length; i += 2) { a = Math.min(a, e.line[i]); c = Math.max(c, e.line[i]); b = Math.min(b, e.line[i + 1]); d = Math.max(d, e.line[i + 1]); } e.bb = [a, b, c, d];
+}
 const today = new Date().toISOString().slice(0, 10);
 const todo = new Map(); let total = 0, wrong = 0;
 for (const [x, y] of cells) {
@@ -284,7 +288,8 @@ for (const [x, y] of cells) {
     const g = e.tags || {};
     if (e.type === 'node') { if (g.natural === 'tree') { const px = gx(e.lon) - X, py = gy(e.lat) - Y; if (px >= 0 && py >= 0 && px < U && py < U) t.push(px, py); } continue; }
     if (e.type !== 'way' || !e.geometry || g.building) continue;
-    const line = e.geometry.flatMap(p => [gx(p.lon), gy(p.lat)]), rk = g.highway || g.railway ? roadKind(g) : null;
+    if (e.bb[2] < X - 300 || e.bb[0] > X + U + 300 || e.bb[3] < Y - 300 || e.bb[1] > Y + U + 300) continue;
+    const line = e.line, rk = g.highway || g.railway ? roadKind(g) : null;
     if (rk) for (const q of runs(line, X, Y)) r.push([rk[0], num(g.width) ? Math.round(Math.min(num(g.width), 40) * 10) : rk[1], q]);
     else if (g.waterway && !/dam|weir|dock/.test(g.waterway) && g.tunnel !== 'yes') for (const q of runs(line, X, Y)) l.push([num(g.width) ? Math.round(Math.min(num(g.width), 200) * 10) : g.waterway === 'river' ? 160 : g.waterway === 'canal' ? 80 : 25, q]);
     const k = areaKind(g);

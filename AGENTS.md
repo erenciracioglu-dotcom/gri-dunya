@@ -36,6 +36,7 @@ The script already takes care of the lessons learned so far, so you do not need 
    - `--floors N`: how tall ordinary buildings get here. 2–3 for a village or old island town, 5 for a Turkish town, 8–12 for a big-city centre. Look at open photos of the place if unsure.
    - `--palette anadolu | ege | beyaz | tas | tugla`: coloured plaster with tiled roofs, white walls with tiled roofs (Aegean and Mediterranean towns), white with pale flat-looking roofs, stone, brick.
    - `--max N` cells (default 12, at most 16 per contribution).
+   - To join two towns: `node tools/route.mjs lat,lon lat,lon` lists the grey cells along the road between them, ready for `--cells`.
    - To try other settings, delete the new `cells/` folders and run it again. Downloads are kept, so the second run takes seconds.
 4. Build and look. `npm run build` must say "Everything passed". Start `npm start` in the background (http://localhost:5188), then take pictures and open them:
    - `node tools/shot.mjs far "#LAT,LON,1500,200,40"` · `node tools/shot.mjs near "#LAT,LON,250,160,30"` · `node tools/shot.mjs street "#LAT,LON,250,160,30" car`
@@ -77,6 +78,7 @@ What the checker also looks at: each cell must contain at least 60% of the build
 
 - `at` is the position in cell units: 0–16384, x to the east, y to the south. From coordinates: `x = frac((lon+180)/360 * 16384) * 16384`; use `lon2x` and `lat2y` in `src/geo.js`.
 - `parts` are in metres around that point: `pos` is `[east, up, south]` of the **base centre**, `size` is `[width, height, depth]`, `turn` is in degrees, counter-clockwise seen from above.
+- Large models can reach 1500 m from `at`. Heights start at the ground under `at`, so put `at` where you want height zero.
 - `shape`: `box`, `cylinder`, `cone`, `dome`, `gable`, `hip`. Boxes can have `"windows": true`.
 - `replaces` hides those OpenStreetMap buildings so your model can stand in their place.
 - `certainty`: `measured` (from published dimensions), `photo` (proportions from an openly licensed photo), `symbolic` (recognisable stand-in). Be honest: a symbolic model that says so is welcome, an invented one that claims to be real is not.

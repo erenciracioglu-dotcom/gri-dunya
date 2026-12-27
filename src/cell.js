@@ -74,6 +74,18 @@ function paint(cell, size, cm) {
   return c;
 }
 
+// A coloured cell seen from far away: ground picture with the roofs painted on, no buildings to draw
+export async function farCell(x, y, info, cm) {
+  const [cell, land] = await Promise.all([json(`cells/${x}-${y}/cell.json?v=${info.v}`), heightGrid(x, y, 1, 16, 12)]);
+  const size = 384, c = paint(cell, size, cm), g = c.getContext('2d'), s = size / U; g.setLineDash([]);
+  for (const b of cell.b) { const r = b[8]; g.fillStyle = typeof b[6] === 'number' ? ROOFS[b[6]] : b[6]; g.beginPath(); g.moveTo(r[0] * s, r[1] * s); for (let i = 2; i < r.length; i += 2) g.lineTo(r[i] * s, r[i + 1] * s); g.fill(); }
+  const geo = new THREE.PlaneGeometry(cm, cm, 16, 16); geo.rotateX(-Math.PI / 2); geo.translate(cm / 2, 0, cm / 2);
+  const p = geo.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, land.g[i]); geo.computeVertexNormals();
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
+  const group = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map, roughness: 1 }));
+  return { x, y, group, dispose() { geo.dispose(); map.dispose(); group.material.dispose(); } };
+}
+
 const ofm = fetch('https://tiles.openfreemap.org/planet').then(r => r.json()).then(j => j.tiles[0]);
 async function greyCell(x, y) {
   const cell = { grey: true, x, y, names: [], b: [], r: [], a: [], l: [], t: [] };
