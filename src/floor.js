@@ -34,13 +34,14 @@ export function shore(cell, cm) {
 
 // What may grow where, for woods.js
 export const MASK = 640, FOREST = 1, SCRUB = 2, GARDEN = 3;
-export function landMask(cell, cm) {
+export function landMask(cell, cm, clear = []) {
   const N = MASK, m = N / cm;
   const s = N / U, g = blank(N), paint = { 1: '#f00', 11: '#00f', 12: '#0f0' };
   for (const a of cell.a) if (paint[a[0]]) area(g, a.slice(1), s, paint[a[0]]); else if (a[0] > 6 && a[0] < 11) area(g, a.slice(1), s, '#000'); // satellites see trees inside villages and fields too, those stay
   for (const [w, r] of cell.l) stroke(g, r, s, (w / 10 + 3) * m, '#000');
   for (const [kind, w, r] of cell.r) stroke(g, r, s, (w / 10 + (kind === 0 ? 9 : 5)) * m, '#000');
   g.strokeStyle = '#000'; g.lineWidth = 6 * m; for (const b of cell.b) { area(g, [b[8]], s, '#000'); g.stroke(); }
+  g.fillStyle = '#000'; for (let i = 0; i < clear.length; i += 3) { g.beginPath(); g.arc(clear[i] * m, clear[i + 1] * m, clear[i + 2] * m, 0, 7); g.fill(); }
   const d = g.getImageData(0, 0, N, N).data, land = new Uint8Array(N * N); for (let i = 0; i < land.length; i++) land[i] = d[i * 4] > 127 ? FOREST : d[i * 4 + 1] > 127 ? SCRUB : d[i * 4 + 2] > 127 ? GARDEN : 0;
   return land;
 }

@@ -62,6 +62,7 @@ buildingMaterial.onBeforeCompile = s => {
         float tone = h21(floor(g) + 2.0); diffuseColor.rgb *= mix(1.0, (0.78 + 0.26 * sin(fract(g.x) * 3.1416)) * mix(0.72, 1.06, smoothstep(0.0, 0.22, row)) * (0.90 + 0.2 * tone), k);
         diffuseColor.rgb *= 0.93 + 0.14 * h21(floor(vAt.xz / 1.7) + 9.0) * (1.0 - smoothstep(0.3, 1.2, fwidth(vAt.x) + fwidth(vAt.z)));
       }
+      if ((F & 32) != 0) gLit = diffuseColor.rgb * 1.5; // lamps and signal lights
       if (vWin.y < 0.0) { // foundation on the low side of a slope
         float k = 1.0 - smoothstep(0.1, 0.4, fwidth(vWin.y)), row = vWin.y / 0.4, col = vWin.x * 2.9 / 0.8 + 0.5 * mod(floor(row), 2.0); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.33))), 0.7) * 0.72;
         diffuseColor.rgb *= mix(1.0, (0.88 + 0.2 * h21(floor(vec2(col, row)) + 4.0)) * (fract(row) < 0.09 || fract(col) < 0.045 ? 0.8 : 1.0), k); }

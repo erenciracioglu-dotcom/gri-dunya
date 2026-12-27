@@ -9,7 +9,7 @@ function tile(z, x, y) {
     cache.set(k, (async () => {
       const out = new Float32Array(65536);
       if (y < 0 || y >= n) return out;
-      const r = await fetch(`${BASE}/${k}.png`);
+      let r; for (let i = 0; !r; i++) try { r = await fetch(`${BASE}/${k}.png`); if (r.status >= 500 && i < 4) { r = null; throw 0; } } catch (e) { if (i > 3) throw e; await new Promise(z => setTimeout(z, 400 * (i + 1))); } // without it the land would be flat
       if (!r.ok) return out;
       const bmp = await createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
       const c = new OffscreenCanvas(256, 256).getContext('2d', { willReadFrequently: true });
@@ -42,6 +42,22 @@ export async function heightGrid(x0, y0, w, S, z) {
     g[j * (S + 1) + i] = s / 9;
   }
   return { S, g, height: slope(S, g) };
+}
+// Ground that people have levelled since the open height data was measured (details.json, "ground"): inside the outline it lies
+// at one height, around it a slope of "edge" metres leads back to the old ground. g is changed in place.
+export function level(S, g, list, cm, U) {
+  const k = cm / U;
+  for (const { p, y, edge } of list) {
+    const r = p.map(v => v * k); let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (let i = 0; i < r.length; i += 2) { a = Math.min(a, r[i]); c = Math.max(c, r[i]); b = Math.min(b, r[i + 1]); d = Math.max(d, r[i + 1]); }
+    for (let j = 0; j <= S; j++) for (let i = 0; i <= S; i++) {
+      const x = (i / S) * cm, z = (j / S) * cm; if (x < a - edge || x > c + edge || z < b - edge || z > d + edge) continue;
+      let inside = false, m = 1e9; for (let q = 0, n = r.length, w = n - 2; q < n; w = q, q += 2) {
+        if ((r[q + 1] > z) !== (r[w + 1] > z) && x < ((r[w] - r[q]) * (z - r[q + 1])) / (r[w + 1] - r[q + 1]) + r[q]) inside = !inside;
+        const dx = r[q] - r[w], dz = r[q + 1] - r[w + 1], t = Math.max(0, Math.min(1, ((x - r[w]) * dx + (z - r[w + 1]) * dz) / (dx * dx + dz * dz || 1))); m = Math.min(m, Math.hypot(x - r[w] - dx * t, z - r[w + 1] - dz * t));
+      }
+      const o = j * (S + 1) + i; if (inside) g[o] = y; else if (m < edge) g[o] = y + (g[o] - y) * (m / edge);
+    }
+  }
 }
 // Height at u, v in 0..1, on the same triangles the mesh uses
 export function slope(S, g) {

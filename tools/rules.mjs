@@ -2,8 +2,8 @@
 import { U, N, AREA, KIND, ROAD, WALLS, ROOFS } from '../src/geo.js';
 
 export const LIMITS = { cellBytes: 6e6, detailBytes: 1e6, cellsPerPR: 16 };
-export const LICENSES = ['ODbL-1.0', 'CC0-1.0', 'CC-BY-4.0', 'CC-BY-3.0', 'CC-BY-SA-4.0', 'PDDL-1.0', 'public-domain', 'own-work'];
-export const SHAPES = ['box', 'cylinder', 'cone', 'dome', 'gable', 'hip'];
+export const LICENSES = ['ODbL-1.0', 'CC0-1.0', 'CC-BY-4.0', 'CC-BY-3.0', 'CC-BY-SA-4.0', 'CC-BY-SA-3.0', 'PDDL-1.0', 'public-domain', 'own-work'];
+export const SHAPES = ['box', 'cylinder', 'cone', 'dome', 'gable', 'hip', 'vault', 'beam'];
 const NICK = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,38}$/u;
 const TEXT = /^[^<>\u0000-\u001f\u202a-\u202e\u2066-\u2069]*$/;
 const DATE = /^\d{4}-\d\d-\d\d$/;
@@ -65,7 +65,8 @@ const centred = r => { let x = 0, y = 0; for (let i = 0; i < r.length; i += 2) {
 export function checkDetails(d, id) {
   const out = [], w = `cells/${id}/details`;
   if (!parseId(id)) out.push(`${w}: bad folder name`);
-  if (!keys(d, ['v', 'by', 'models'], [], w, out)) return out;
+  if (!keys(d, ['v', 'by', 'models'], ['ground'], w, out)) return out;
+  if (d.ground !== undefined && !(Array.isArray(d.ground) && d.ground.length <= 20 && d.ground.every(g => g && Object.keys(g).sort().join() === 'edge,p,y' && isNum(g.y, 0, 5000) && isNum(g.edge, 1, 300) && pts(g.p, 6, -U, 2 * U) && g.p.length <= 400))) out.push(`${w}: bad ground`);
   if (d.v !== 1) out.push(`${w}: v must be 1`);
   if (typeof d.by !== 'string' || !NICK.test(d.by)) out.push(`${w}: bad "by"`);
   if (!Array.isArray(d.models) || d.models.length > 400) { out.push(`${w}: at most 400 models`); return out; }
@@ -81,12 +82,15 @@ export function checkDetails(d, id) {
     if (!['measured', 'photo', 'symbolic'].includes(m.certainty)) out.push(`${k}: certainty is measured, photo or symbolic`);
     if (m.replaces !== undefined && !(Array.isArray(m.replaces) && m.replaces.length < 40 && m.replaces.every(v => /^[wrn]\d{1,14}$/.test(v)))) out.push(`${k}: bad replaces`);
     checkSources(m.sources, k, out);
-    if (m.drive !== undefined && !(Array.isArray(m.drive) && m.drive.length <= 20 && m.drive.every(d => d && Object.keys(d).sort().join() === 'p,w' && isNum(d.w, 3, 40) && Array.isArray(d.p) && d.p.length > 1 && d.p.length <= 400 && d.p.every(q => Array.isArray(q) && q.length === 3 && q.every(v => isNum(v, -1500, 1500)))))) out.push(`${k}: bad drive`);
+    if (m.drive !== undefined && !(Array.isArray(m.drive) && m.drive.length <= 20 && m.drive.every(d => d && /^(bare,)?p,w$/.test(Object.keys(d).sort().join()) && (d.bare === undefined || d.bare === true) && isNum(d.w, 3, 40) && Array.isArray(d.p) && d.p.length > 1 && d.p.length <= 400 && d.p.every(q => Array.isArray(q) && q.length === 3 && q.every(v => isNum(v, -1500, 1500)))))) out.push(`${k}: bad drive`);
     if (!Array.isArray(m.parts) || !m.parts.length || m.parts.length > 3000) return out.push(`${k}: 1 to 3000 parts`);
     parts += m.parts.length;
     m.parts.forEach((p, j) => {
       const q = `${k} part ${j}`; if (out.length > 30) return;
-      if (!keys(p, ['shape', 'pos', 'size', 'color'], ['turn', 'windows'], q, out)) return;
+      if (!keys(p, ['shape', 'pos', 'size', 'color'], ['turn', 'windows', 'top', 'to', 'glow'], q, out)) return;
+      if (p.glow !== undefined && p.glow !== true) out.push(`${q}: glow is true or left out`);
+      if ((p.shape === 'beam') !== (p.to !== undefined) || (p.to !== undefined && !(Array.isArray(p.to) && p.to.length === 3 && p.to.every(v => isNum(v, -1500, 1500))))) out.push(`${q}: a beam, and only a beam, needs "to"`);
+      if (p.top !== undefined && !((p.shape === 'box' || p.shape === 'cylinder') && isNum(p.top, 0, 3))) out.push(`${q}: bad top`);
       if (!SHAPES.includes(p.shape)) out.push(`${q}: unknown shape`);
       if (!Array.isArray(p.pos) || p.pos.length !== 3 || !p.pos.every(v => isNum(v, -1500, 1500))) out.push(`${q}: bad pos`);
       if (!Array.isArray(p.size) || p.size.length !== 3 || !p.size.every(v => isNum(v, 0.02, 900))) out.push(`${q}: bad size`);

@@ -4,9 +4,9 @@ import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { U, WALLS, ROOFS, ringArea, hash } from './geo.js';
 import { LAND, ROADC } from './colours.js';
-import { heightGrid } from './terrain.js';
+import { heightGrid, level } from './terrain.js';
 import { Builder, box2, rgb } from './shapes.js';
-import { SHOP, BALCONY, TILES, METAL, FLAT } from './surfaces.js';
+import { SHOP, BALCONY, TILES, METAL, FLAT, GLOW } from './surfaces.js';
 import { streets, roadArrays } from './streets.js';
 import { forestFloor, landMask } from './floor.js';
 
@@ -88,16 +88,20 @@ export async function buildFar(x, y, info, cm) {
 const kept = new Map(); // cells on show: their data stays here for sharper pictures and road surfaces
 export const forget = key => kept.delete(key);
 export const picture = (key, size) => { const k = kept.get(key); return k ? { image: paint(k.cell, size, k.cm).transferToImageBitmap() } : null; };
-export const land = key => { const k = kept.get(key); return k ? landMask(k.cell, k.cm) : null; };
+export const land = key => { const k = kept.get(key); return k ? landMask(k.cell, k.cm, k.clear) : null; };
 export const surface = key => { const k = kept.get(key); return k ? roadArrays(k.cell, k.cm, k.cm / U, k.H) : null; };
 
 export async function buildCell(key, x, y, info, cm, size) {
-  const [cell, details, land] = await Promise.all([
+  const rough = heightGrid(x, y, 1, 64, 12), [cell, details] = await Promise.all([
     info ? json(`cells/${x}-${y}/cell.json?v=${info.v}`) : greyCell(x, y),
-    info?.d ? json(`cells/${x}-${y}/details.json?v=${info.v}`) : null,
-    heightGrid(x, y, 1, 64, 12)
+    info?.d ? json(`cells/${x}-${y}/details.json?v=${info.v}`) : null
   ]);
-  const k = cm / U, H = (px, pz) => land.height(px / cm, pz / cm), way = streets(cell, cm, k, H); kept.set(key, { cell, cm, H });
+  let land = await rough;
+  if (details?.ground) { // levelled ground needs a finer net; its outer edge still meets the neighbours' coarser one
+    const F = 4, S = 64 * F, fine = await heightGrid(x, y, 1, S, 12); for (let i = 0; i <= S; i++) for (const [a, b] of [[i, 0], [i, S], [0, i], [S, i]]) fine.g[b * (S + 1) + a] = land.height(a / S, b / S);
+    level(S, fine.g, details.ground, cm, U); land = fine;
+  }
+  const k = cm / U, H = (px, pz) => land.height(px / cm, pz / cm), way = streets(cell, cm, k, H); kept.set(key, { cell, cm, H, clear: [] });
   // Buildings
   const B = new Builder(), gone = new Set((details?.models || []).flatMap(m => m.replaces || []));
   const angle = o => (-Math.atan2(o.dz, o.dx) * 180) / Math.PI;
@@ -128,9 +132,11 @@ export async function buildCell(key, x, y, info, cm, size) {
       for (const q of yards) B.walls(q, lo - 3, top, floor, col(b[5], WALLS), seed, kind !== 3);
       if (kind === 1 && o) { // Symbolic mosque: dome and one minaret on the real footprint
         B.flat(r, top, rgb('#d9d6cd'));
-        const D = o.W * 0.8, lead = '#8b979c', mh = Math.max(20, h * 2.9);
-        B.part('cylinder', [o.x, top, o.z], [D, D * 0.12, D], 0, '#efece3');
-        B.part('dome', [o.x, top + D * 0.12, o.z], [D * 0.97, D * 0.42, D * 0.97], 0, lead);
+        const D = Math.min(o.W * 0.62, 17), lead = '#8b979c', mh = Math.max(20, h * 2.9), q = angle(o), at = (s, t) => [o.x + o.dx * s - o.dz * t, o.z + o.dz * s + o.dx * t];
+        B.part('box', [o.x, top, o.z], [D * 1.12, D * 0.1, D * 1.12], q, '#e8e4da'); B.part('cylinder', [o.x, top + D * 0.1, o.z], [D, D * 0.17, D], 0, '#efece3');
+        for (let i = 0; i < 12; i++) { const a = (i / 12) * 2 * Math.PI; B.part('box', [o.x + Math.cos(a) * D * 0.492, top + D * 0.13, o.z + Math.sin(a) * D * 0.492], [D * 0.05, D * 0.11, D * 0.09], (-a * 180) / Math.PI, '#5b6b74'); }
+        B.part('dome', [o.x, top + D * 0.27, o.z], [D * 0.98, D * 0.44, D * 0.98], 0, lead); B.part('cylinder', [o.x, top + D * 0.7, o.z], [0.16, 1.7, 0.16], 0, '#c9a94f');
+        const small = Math.min((o.W - D * 1.12) * 0.42, 6), long = Math.min((o.L - D * 1.12) / 2, 9); if (small > 1.6) for (const s of [-1, 1]) for (const t of [-1, 1]) { const [x, z] = at(s * (D * 0.56 + small * 0.55), t * (o.W / 2 - small * 0.6)); B.part('cylinder', [x, top, z], [small, small * 0.14, small], 0, '#efece3'); B.part('dome', [x, top + small * 0.14, z], [small * 0.96, small * 0.4, small * 0.96], 0, lead); }
         const ax = o.x + o.dx * (o.L / 2 - 0.6) - o.dz * (o.W / 2 + 0.9), az = o.z + o.dz * (o.L / 2 - 0.6) + o.dx * (o.W / 2 + 0.9), g0 = H(ax, az);
         B.part('box', [ax, g0 - 2, az], [3, h * 0.8 + 2 + base - g0, 3], angle(o), '#efece3');
         B.part('cylinder', [ax, g0, az], [2, mh + base - g0, 2], 0, '#f3f0e8');
@@ -165,8 +171,9 @@ export async function buildCell(key, x, y, info, cm, size) {
   const decks = [];
   for (const m of details?.models || []) {
     const mx = m.at[0] * k, mz = m.at[1] * k, g0 = H(mx, mz), a = ((m.turn || 0) * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a), start = B.tris;
-    m.parts.forEach((p, i) => B.part(p.shape, [mx + p.pos[0] * ca + p.pos[2] * sa, g0 + p.pos[1], mz - p.pos[0] * sa + p.pos[2] * ca], p.size, (p.turn || 0) + (m.turn || 0), p.color, !!p.windows, i));
-    for (const d of m.drive || []) { const p = d.p.map(q => [mx + q[0] * ca + q[2] * sa, g0 + q[1], mz - q[0] * sa + q[2] * ca]); decks.push({ hw: d.w / 2, p }); B.deck(p, d.w); }
+    m.parts.forEach((p, i) => { B.plain = p.glow ? GLOW : 0; B.part(p.shape, [mx + p.pos[0] * ca + p.pos[2] * sa, g0 + p.pos[1], mz - p.pos[0] * sa + p.pos[2] * ca], p.size, (p.turn || 0) + (m.turn || 0), p.color, !!p.windows, i, { top: p.top, to: p.to && [mx + p.to[0] * ca + p.to[2] * sa, g0 + p.to[1], mz - p.to[0] * sa + p.to[2] * ca] }); }); B.plain = 0;
+    for (const d of m.drive || []) { const p = d.p.map(q => [mx + q[0] * ca + q[2] * sa, g0 + q[1], mz - q[0] * sa + q[2] * ca]); decks.push({ hw: d.w / 2, p }); if (!d.bare) B.deck(p, d.w); }
+    { const clear = kept.get(key).clear, seen = new Set(); for (const p of m.parts) { const w = p.shape === 'beam' ? 0 : Math.max(p.size[0], p.size[2]), x = mx + p.pos[0] * ca + p.pos[2] * sa, z = mz - p.pos[0] * sa + p.pos[2] * ca, q = Math.round(x / 4) + ',' + Math.round(z / 4); if (w > 0.6 && !seen.has(q)) { seen.add(q); clear.push(x, z, w / 2 + 6); } } } // no wild trees on hand-made things
     B.items.push([start, B.tris, -1 - details.models.indexOf(m)]);
   }
   const trees = new Float32Array((cell.t.length ? way.trees(cell.t, k) : []).flatMap(([px, pz, free, id]) => { const q = hash(id); return [px, pz, q, Math.min(1.7 + q * 1.9, Math.max(1.05, free * 1.05))]; }));

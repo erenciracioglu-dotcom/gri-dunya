@@ -5,7 +5,7 @@ const colors = new Map();
 export const rgb = h => { if (!colors.has(h)) { const c = new THREE.Color(h); colors.set(h, [c.r, c.g, c.b]); } return colors.get(h); };
 
 export class Builder {
-  constructor() { this.p = []; this.n = []; this.c = []; this.w = []; this.f = []; this.items = []; }
+  constructor() { this.plain = 0; this.p = []; this.n = []; this.c = []; this.w = []; this.f = []; this.items = []; }
   get tris() { return this.p.length / 9; }
   // win: per-vertex [bay, metres above ground, wall height, seed]; null = plain surface
   tri(a, b, c, col, win, face = 0) {
@@ -13,6 +13,7 @@ export class Builder {
     let x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx; const l = Math.hypot(x, y, z);
     if (l < 1e-9) return; x /= l; y /= l; z /= l;
     this.p.push(...a, ...b, ...c); this.n.push(x, y, z, x, y, z, x, y, z); this.c.push(...col, ...col, ...col);
+    if (!face) face = this.plain;
     this.f.push(face, face, face); if (win) this.w.push(...win[0], ...win[1], ...win[2]); else this.w.push(0, 99, -1, 0, 0, 99, -1, 0, 0, 99, -1, 0);
   }
   up(a, b, c, col, face = 0) { // force the face to look upwards
@@ -47,10 +48,29 @@ export class Builder {
     }
   }
   // Primitive with its base centre at (x,y,z), size [w,h,d], turned by deg around the vertical
-  part(shape, [x, y, z], [w, h, d], deg, hex, windows, seed = 0) {
+  // more: to = the other end of a beam; top = how wide the upper end of a box or cylinder is, compared with its base
+  part(shape, [x, y, z], [w, h, d], deg, hex, windows, seed = 0, more = {}) {
     const col = rgb(hex), a = (deg * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
     const P = (px, py, pz) => [x + px * ca + pz * sa, y + py, z - px * sa + pz * ca];
-    const W = w / 2, D = d / 2;
+    const W = w / 2, D = d / 2, face = (a, b, c, e, o) => { // a flat piece seen from the side that looks away from the point o
+      const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2], out = (uy * vz - uz * vy) * (a[0] - o[0]) + (uz * vx - ux * vz) * (a[1] - o[1]) + (ux * vy - uy * vx) * (a[2] - o[2]);
+      if (out >= 0) { this.tri(a, b, c, col); if (e) this.tri(a, c, e, col); } else { this.tri(a, c, b, col); if (e) this.tri(a, e, c, col); }
+    };
+    if (shape === 'beam') { // a straight bar from pos to "to": size is [anything, thickness, width]
+      const [X, Y, Z] = more.to, l = Math.hypot(X - x, Y - y, Z - z) || 1, dx = (X - x) / l, dy = (Y - y) / l, dz = (Z - z) / l, f = Math.hypot(dx, dz), s = f > 1e-4 ? [-dz / f, 0, dx / f] : [1, 0, 0], u = [dy * s[2] - dz * s[1], dz * s[0] - dx * s[2], dx * s[1] - dy * s[0]];
+      const c = (e, i, j) => [0, 1, 2].map(q => [x, y, z][q] + (e ? [dx, dy, dz][q] * l : 0) + s[q] * i * D + u[q] * j * (h / 2)), o = [(x + X) / 2, (y + Y) / 2, (z + Z) / 2];
+      for (const [i, j, m, n] of [[-1, -1, 1, -1], [1, -1, 1, 1], [1, 1, -1, 1], [-1, 1, -1, -1]]) face(c(0, i, j), c(0, m, n), c(1, m, n), c(1, i, j), o);
+      for (const e of [0, 1]) face(c(e, -1, -1), c(e, 1, -1), c(e, 1, 1), c(e, -1, 1), o); return;
+    }
+    if (shape === 'vault') { // an arched hall: w long, h high, d wide
+      const n = 18, a = i => { const t = Math.PI * (i / n); return [Math.sin(t) * h, -Math.cos(t) * D]; }, o = P(0, 0, 0);
+      for (let i = 0; i < n; i++) { const [y0, z0] = a(i), [y1, z1] = a(i + 1); face(P(-W, y0, z0), P(W, y0, z0), P(W, y1, z1), P(-W, y1, z1), o); for (const e of [-W, W]) face(P(e, 0, 0), P(e, y0, z0), P(e, y1, z1), null, o); }
+      return;
+    }
+    if (shape === 'box' && more.top !== undefined) {
+      const q = (i, j, t) => P(i * W * (t ? more.top : 1), t ? h : 0, j * D * (t ? more.top : 1)), o = P(0, h / 2, 0), r = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+      r.forEach(([i, j], n) => { const [m, k] = r[(n + 1) % 4]; face(q(i, j, 0), q(m, k, 0), q(m, k, 1), q(i, j, 1), o); }); face(q(-1, -1, 1), q(1, -1, 1), q(1, 1, 1), q(-1, 1, 1), o); return;
+    }
     if (shape === 'box') {
       const r = [[-W, -D], [W, -D], [W, D], [-W, D]].flatMap(q => { const v = P(q[0], 0, q[1]); return [v[0], v[2]]; });
       this.walls(r, y, y + h, y, col, seed, windows); this.flat(r, y + h, col); return;
@@ -63,7 +83,7 @@ export class Builder {
     }
     const n = w > 8 ? 28 : 14, m = shape === 'dome' ? 7 : 1;
     const ring = i => { // radius factor and height at step i
-      if (shape === 'cylinder') return [1, i * h];
+      if (shape === 'cylinder') return [i ? (more.top ?? 1) : 1, i * h];
       if (shape === 'cone') return [1 - i, i * h];
       const t = ((i / m) * Math.PI) / 2; return [Math.cos(t), Math.sin(t) * h];
     };
@@ -76,7 +96,7 @@ export class Builder {
         if (r1 > 1e-6) this.tri(q(t0, r0, h0), q(t0, r1, h1), q(t1, r1, h1), col);
       }
     }
-    if (shape === 'cylinder') this.flat(Array.from({ length: n }, (_, j) => { const v = q((j / n) * 2 * Math.PI, 1, 0); return [v[0], v[2]]; }).flat(), y + h, col);
+    if (shape === 'cylinder') this.flat(Array.from({ length: n }, (_, j) => { const v = q((j / n) * 2 * Math.PI, more.top ?? 1, 0); return [v[0], v[2]]; }).flat(), y + h, col);
   }
   // A raised road: a sloping slab through the points [x, y, z] (y = road surface), w metres wide, with lane marks and parapets
   deck(pts, w) {
