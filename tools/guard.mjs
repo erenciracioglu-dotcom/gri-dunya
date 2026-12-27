@@ -1,19 +1,26 @@
-// Runs on every pull request, always from the main branch's own copy of this file.
+// Checks every open pull request, always from the main branch's own copy of this file.
 // Contributed files are fetched as plain data; nothing from the pull request is executed.
 import fs from 'node:fs';
 import path from 'node:path';
 import { checkCell, checkDetails, checkScope, LIMITS } from './rules.mjs';
 
-const { GITHUB_TOKEN: token, REPO: repo, PR: pr, OWNER: owner } = process.env;
+const { GITHUB_TOKEN: token, REPO: repo, OWNER: owner, MAIN: main = '' } = process.env;
 const ROOT = path.resolve(import.meta.dirname, '..');
 const api = async (url, init = {}) => {
   const r = await fetch(url.startsWith('http') ? url : `https://api.github.com/repos/${repo}/${url}`, { ...init, headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...init.headers } });
   if (!r.ok) throw new Error(`GitHub ${r.status} on ${url}`);
   return r;
 };
-if (!/^\d+$/.test(pr || '')) throw new Error('No pull request number');
+const stamp = ` (main ${main.slice(0, 7)})`;
+const open = await (await api('pulls?state=open&base=main&per_page=100')).json();
+for (const { number } of open) await check(number).catch(e => { console.log(`#${number}: ${e.message}`); process.exitCode = 1; });
+console.log(`${open.length} open pull requests.`);
+
+async function check(pr) {
 const p = await (await api(`pulls/${pr}`)).json(), sha = p.head.sha;
-const status = (state, description) => api(`statuses/${sha}`, { method: 'POST', body: JSON.stringify({ state, description: description.slice(0, 138), context: 'cell-lock' }) });
+const before = (await (await api(`commits/${sha}/statuses?per_page=100`)).json()).find(t => t.context === 'cell-lock');
+if (before?.description?.endsWith(stamp)) return console.log(`#${pr}: already checked`);
+const status = (state, description) => api(`statuses/${sha}`, { method: 'POST', body: JSON.stringify({ state, description: description.slice(0, 138 - stamp.length) + stamp, context: 'cell-lock' }) });
 
 let problems = [], ids = [], files = [];
 try {
@@ -40,5 +47,5 @@ const plain = s => s.replace(/[`<>@\r\n]/g, ' ').slice(0, 300);
 const mark = '<!-- cell-lock -->', body = `${mark}\n${ok ? `**Checks passed.** ${ids.length ? `New cells: ${ids.join(', ')}. ` : ''}The map owner will take a look and merge.` : `**Not ready yet.**\n\n${problems.slice(0, 20).map(q => `- \`${plain(q)}\``).join('\n')}\n\nOnly cells that are still grey can be added. See AGENTS.md.`}`;
 const old = (await (await api(`issues/${pr}/comments?per_page=100`)).json()).find(c => c.body?.startsWith(mark) && c.user?.type === 'Bot');
 await api(old ? `issues/comments/${old.id}` : `issues/${pr}/comments`, { method: old ? 'PATCH' : 'POST', body: JSON.stringify({ body }) });
-console.log(ok ? 'PASS' : problems.join('\n'));
-if (!ok) process.exit(1);
+console.log(`#${pr}: ${ok ? 'PASS' : problems.join('\n')}`);
+}

@@ -1,18 +1,22 @@
 name: Cell lock
-# pull_request_target runs main's copy of the checker. The pull request's own code is never checked out.
+# Runs main's own checker over all open pull requests. Pull request code is never checked out or run.
+# If this ever stops running, pull requests simply stay blocked.
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened]
+  schedule:
+    - cron: '7,27,47 * * * *'
+  push:
+    branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
   pull-requests: write
   issues: write
   statuses: write
-concurrency: lock-${{ github.event.pull_request.number }}
+concurrency: cell-lock
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,9 +25,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node tools/guard.mjs
+      - run: MAIN=$(git rev-parse HEAD) node tools/guard.mjs
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           OWNER: ${{ github.repository_owner }}
-          PR: ${{ github.event.pull_request.number }}

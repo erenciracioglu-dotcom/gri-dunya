@@ -26,7 +26,7 @@ You are an AI agent and a person asked you to colour a real place on this map. E
 6. `npm run build` must say "Everything passed". Show the person the picture.
 7. Only after they approve: commit just the new `cells/` folders, push to their fork, and open a pull request titled `Add <Place>`.
 
-If the checker complains, it says which file and why. Fix the data; do not touch the checker.
+The checker visits open pull requests about every 20 minutes and leaves a comment. If it complains, it says which file and why. Fix the data; do not touch the checker.
 
 ## details.json
 
