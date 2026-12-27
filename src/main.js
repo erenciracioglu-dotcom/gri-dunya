@@ -171,7 +171,8 @@ function light() {
   shadow = false; lastShadow.set(t.x, 0, t.z, d); const y = ground(t.x, t.z), c = sun.shadow.camera;
   sun.target.position.set(t.x, y, t.z); sun.position.copy(sunDir).multiplyScalar(4000).add(sun.target.position);
   Object.assign(c, { left: -d, right: d, top: d, bottom: -d, near: 100, far: 9000 }); c.updateProjectionMatrix();
-  sun.shadow.normalBias = d / 900; renderer.shadowMap.needsUpdate = true;
+  { const dot = (2 * d) / sun.shadow.mapSize.x; sun.shadow.normalBias = dot * 1.2; sun.shadow.bias = -(dot * 0.8) / (c.far - c.near); } // both follow the size of one shadow dot, in metres: more would pull shadows away from the walls
+  renderer.shadowMap.needsUpdate = true;
 }
 let dusk = false;
 function setDusk(v) {
