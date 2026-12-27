@@ -1,6 +1,7 @@
 name: Cell lock
-# Runs main's own checker over all open pull requests. Pull request code is never checked out or run.
-# If this ever stops running, pull requests simply stay blocked.
+# Runs main's own checker over all open pull requests and publishes the ones that pass.
+# Pull request code is never checked out or run. If this ever stops running, pull requests simply wait.
+# To pause publishing: set the repository variable AUTO_PUBLISH to "off".
 on:
   schedule:
     - cron: '7,27,47 * * * *'
@@ -8,15 +9,16 @@ on:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
   pull-requests: write
   issues: write
   statuses: write
-concurrency: cell-lock
+  actions: write
+concurrency: map-writes
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -25,8 +27,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
       - run: MAIN=$(git rev-parse HEAD) node tools/guard.mjs
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           OWNER: ${{ github.repository_owner }}
+          AUTO_PUBLISH: ${{ vars.AUTO_PUBLISH }}

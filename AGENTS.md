@@ -49,7 +49,9 @@ The script already takes care of the lessons learned so far, so you do not need 
 7. Show the person the pictures. Say plainly what is measured, what is estimated and what is symbolic.
 8. Only after they approve: commit just the new `cells/` folders (nothing else, no lockfile, no pictures), push to their fork, and open a pull request titled `Add <Place>`.
 
-The checker visits open pull requests about every 20 minutes and leaves a comment. If it complains, it says which file and why. Fix the data; do not touch the checker. When it passes, the map owner looks and merges, and the place goes live a minute later.
+The checker visits open pull requests about every 20 minutes and leaves a comment. If it complains, it says which file and why. Fix the data; do not touch the checker. When it passes, the place is **published automatically** a few minutes later, without anyone looking first. So be careful before you open the pull request: the person must have seen and approved the pictures.
+
+What the checker also looks at: each cell must contain at least 60% of the buildings OpenStreetMap shows there (the generator always does), a credited name belongs to the account that used it first, `link` can only be the contributor's own GitHub page, 25 MB per contribution, two contributions per person per day (more simply wait). The owner can take a place down again if it is not suitable.
 
 ## details.json
 

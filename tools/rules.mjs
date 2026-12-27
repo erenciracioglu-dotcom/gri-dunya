@@ -7,6 +7,7 @@ export const SHAPES = ['box', 'cylinder', 'cone', 'dome', 'gable', 'hip'];
 const NICK = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,38}$/u;
 const TEXT = /^[^<>\u0000-\u001f\u202a-\u202e\u2066-\u2069]*$/;
 const DATE = /^\d{4}-\d\d-\d\d$/;
+const ADDRESS = /https?:|www\.|\.(com|net|org|io|xyz|ru|tr)\b/i; // no advertising in names
 const BANNED = /google (maps|earth|street|3d|map tiles)|street ?view|bing maps|apple maps|yandex/i;
 
 const isInt = (v, a, b) => Number.isInteger(v) && v >= a && v <= b;
@@ -44,6 +45,7 @@ export function checkCell(c, id) {
   if (!keys(c, ['v', 'x', 'y', 'place', 'by', 'added', 'sources', 'names', 'b', 'r', 'a', 'l', 't'], ['link'], w, out)) return out;
   const p = parseId(id);
   if (!p || c.v !== 1 || c.x !== p[0] || c.y !== p[1]) out.push(`${w}: folder name and x/y do not match`);
+  if (ADDRESS.test(c.place) || ADDRESS.test(c.by)) out.push(`${w}: no web addresses in the place or the name`);
   if (!text(c.place, 60) || !c.place.trim()) out.push(`${w}: bad place name`);
   if (typeof c.by !== 'string' || !NICK.test(c.by)) out.push(`${w}: "by" must be a simple name, at most 39 characters`);
   if (c.link !== undefined && !url(c.link)) out.push(`${w}: link must be https`);
@@ -71,6 +73,7 @@ export function checkDetails(d, id) {
   d.models.forEach((m, i) => {
     const k = `${w} model ${i}`;
     if (!keys(m, ['name', 'at', 'sources', 'certainty', 'parts'], ['turn', 'replaces', 'note'], k, out)) return;
+    if (ADDRESS.test(m.name) || ADDRESS.test(m.note)) out.push(`${k}: no web addresses in the name or note`);
     if (!text(m.name, 80)) out.push(`${k}: bad name`);
     if (m.note !== undefined && !text(m.note, 400)) out.push(`${k}: bad note`);
     if (!Array.isArray(m.at) || m.at.length !== 2 || !m.at.every(v => isInt(v, 0, U))) out.push(`${k}: "at" must be inside the cell`);

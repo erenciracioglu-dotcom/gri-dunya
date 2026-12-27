@@ -23,9 +23,9 @@ for (const id of fs.existsSync(CELLS) ? fs.readdirSync(CELLS).sort() : []) {
     problems.push(...checkDetails(dj, id)); d = dj.models?.length || 0;
   }
   cells[id] = { place: c.place, by: c.by, ...(c.link && { link: c.link }), added: c.added, n: c.b.length, ...(d && { d }), v: h.digest('hex').slice(0, 8) };
-  const p = places.get(c.place) || { name: c.place, by: [], cells: 0, buildings: 0, added: c.added, w: 0, sx: 0, sy: 0 };
+  const key = c.place + '|' + c.by, p = places.get(key) || { name: c.place, by: [], cells: 0, buildings: 0, added: c.added, w: 0, sx: 0, sy: 0 };
   if (!p.by.includes(c.by)) p.by.push(c.by); const w = c.b.length ** 2 + 1;
-  p.cells++; p.buildings += c.b.length; p.w += w; p.sx += (c.x + 0.5) * w; p.sy += (c.y + 0.5) * w; if (c.added < p.added) p.added = c.added; places.set(c.place, p);
+  p.cells++; p.buildings += c.b.length; p.w += w; p.sx += (c.x + 0.5) * w; p.sy += (c.y + 0.5) * w; if (c.added < p.added) p.added = c.added; places.set(key, p);
 }
 if (problems.length) { console.error(problems.slice(0, 40).join('\n')); process.exit(1); }
 const index = { cells, places: [...places.values()].map(({ w, sx, sy, ...p }) => ({ ...p, lat: +y2lat(sy / w).toFixed(5), lon: +x2lon(sx / w).toFixed(5) })).sort((a, b) => (a.added < b.added ? 1 : -1)) };

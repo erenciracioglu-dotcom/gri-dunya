@@ -22,6 +22,7 @@ scope('same cell under another name', [add(`cells/0${id}/cell.json`)], false);
 assert(checkCell(good(), '0' + id).length);
 bad('script in a name', c => { c.place = '<img src=x>'; }, /place name/);
 bad('javascript: link', c => { c.link = 'javascript:alert(1)'; }, /link/);
+bad('advertising in a place name', c => { c.place = 'cheap www.spam.com'; }, /web addresses/);
 bad('hidden extra field', c => { c.payload = 'x'; }, /unknown field/);
 bad('Google as a source', c => { c.sources[0].name = 'Google Earth'; }, /closed map/);
 bad('no licence', c => { c.sources[0].license = 'all rights reserved'; }, /licence/);

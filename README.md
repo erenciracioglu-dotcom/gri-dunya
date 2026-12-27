@@ -23,7 +23,7 @@ A nickname is enough. Note that your GitHub account is visible on the pull reque
 
 ## How the lock works
 
-Open pull requests are checked about every 20 minutes by `main`'s own copy of `tools/guard.mjs`. It accepts new files under `cells/` only, never for a cell that already exists, and only as validated data: contributed files cannot contain code. Then the owner looks and merges.
+Open pull requests are checked about every 20 minutes by `main`'s own copy of `tools/guard.mjs`. It accepts new files under `cells/` only, never for a cell that already exists, and only as validated data: contributed files cannot contain code. It also compares every cell with OpenStreetMap, so an empty or made-up cell cannot take a place. What passes is published automatically, and the owner is notified and can take it down.
 
 ## Türkçe
 

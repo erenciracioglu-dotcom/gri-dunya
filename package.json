@@ -10,13 +10,13 @@
   },
   "dependencies": {
     "@duckdb/node-api": "^2.0.1-r.2",
-    "earcut": "^3.3.0"
+    "@mapbox/vector-tile": "^3.0.0",
+    "earcut": "^3.3.0",
+    "pbf": "^5.2.1"
   },
   "devDependencies": {
     "@fontsource-variable/archivo": "^6.0.1",
-    "@mapbox/vector-tile": "^3.0.0",
     "esbuild": "^0.28.2",
-    "pbf": "^5.2.1",
     "puppeteer-core": "^26.3.0",
     "three": "^0.188.0"
   },

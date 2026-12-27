@@ -23,5 +23,7 @@ Harita sahibinin iş listesi. Artan kota olduğunda "haydi Çanakkale'yi ekle" y
 - [ ] Merkezdeki kat sayıları: OpenStreetMap'te yalnız birkaç binada yazılı, kalanı tahmin. Bilen biri OSM'ye girerse `--rebuild` ile harita da düzelir.
 
 ## Altyapı
-- [ ] İlk dış katkı gelince: onay akışı rahat mı, bak
+- [x] Katkılar onaysız yayınlanıyor, sahibine GitHub bildirimi gidiyor. Bildirimdeki yoruma `/kaldir` ya da `/engelle` yazmak yeter.
+- Yayını durdurmak: depo ayarlarında `AUTO_PUBLISH` değişkenini `off` yap.
+- Not: depoda 60 gün hiç hareket olmazsa GitHub zamanlı denetimi kapatır; katkılar bekler. Actions sayfasından "Cell lock" yeniden açılır.
 - [ ] `cells/` toplamı 700 MB'ı geçerse hücreleri ayrı bir depoya taşı (GitHub Pages sınırı 1 GB)

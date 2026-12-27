@@ -311,7 +311,7 @@ function draw() {
 $('lang').onclick = () => { setLang(lang === 'tr' ? 'en' : 'tr'); draw(); stream(); };
 $('home').onclick = home; $('join2').onclick = contribute; $('dusk').onclick = () => { $('dusk').blur(); setDusk(!dusk); $('dusk').setAttribute('aria-pressed', dusk); };
 $('find').onsubmit = async e => {
-  e.preventDefault(); const q = $('q').value.trim(); if (!q) return; const mine = places.find(p => p.name.toLocaleLowerCase('tr') === q.toLocaleLowerCase('tr')); $('q').blur();
+  e.preventDefault(); const q = $('q').value.trim(); if (!q) return; const mine = places.filter(p => p.name.toLocaleLowerCase('tr') === q.toLocaleLowerCase('tr')).sort((a, b) => b.buildings - a.buildings)[0]; $('q').blur();
   if (mine) return go(mine.lat, mine.lon);
   try {
     const j = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=${lang}&q=${encodeURIComponent(q)}`).then(r => r.json());
