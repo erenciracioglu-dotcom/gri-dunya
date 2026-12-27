@@ -82,11 +82,15 @@ What the checker also looks at: each cell must contain at least 60% of the build
 - `at` is the position in cell units: 0–16384, x to the east, y to the south. From coordinates: `x = frac((lon+180)/360 * 16384) * 16384`; use `lon2x` and `lat2y` in `src/geo.js`.
 - `parts` are in metres around that point: `pos` is `[east, up, south]` of the **base centre**, `size` is `[width, height, depth]`, `turn` is in degrees, counter-clockwise seen from above.
 - Large models can reach 1500 m from `at`. Heights start at the ground under `at`, so put `at` where you want height zero.
-- `shape`: `box`, `cylinder`, `cone`, `dome`, `gable`, `hip`. Boxes can have `"windows": true`.
+- `shape`: `box`, `cylinder`, `cone`, `dome`, `gable`, `hip`, `vault` (an arched hall), `beam`. Boxes can have `"windows": true`. A `beam` is a straight bar from `pos` to `"to": [x, y, z]`, with size `[1, thickness, width]`: cables, masts, sloping legs, conveyors. `"top": 0.6` on a box or cylinder makes its upper end narrower (or wider, above 1). `"glow": true` lights a part in the evening.
 - `replaces` hides those OpenStreetMap buildings so your model can stand in their place.
 - `drive` (optional, for bridges): raised roads people can drive on, `[{ "w": 14, "p": [[x, y, z], ...] }]`, with `y` the road surface. The site draws the slab, lanes and parapets. Let both ends meet the real road at ground level.
 - `certainty`: `measured` (from published dimensions), `photo` (proportions from an openly licensed photo), `symbolic` (recognisable stand-in). Be honest: a symbolic model that says so is welcome, an invented one that claims to be real is not.
 - Limits: 400 models and 1 MB per cell.
+
+- `"bare": true` in a `drive` entry: people can walk or drive there, but nothing is drawn. Use it for piers and quays that you model yourself.
+- `ground` (optional, next to `models`): levelled land, `[{ "p": [x, z, x, z, ...], "y": 10, "edge": 30 }]`. `p` is a polygon in cell units, `y` the height above the sea in metres, `edge` how many metres the slope around it takes. For harbours, dams and large building sites that the open height data shows as they were before.
+- `node tools/ground.mjs lat,lon` prints the height of the land at a point.
 
 ## cell.json, in case you need it
 

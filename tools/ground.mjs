@@ -18,3 +18,4 @@ export async function groundAt(lat, lon) {
   const [A, B, C, D] = await Promise.all([node(i, j), node(i + 1, j), node(i, j + 1), node(i + 1, j + 1)]);
   return f + h <= 1 ? A + (B - A) * f + (C - A) * h : D + (C - D) * (1 - f) + (B - D) * (1 - h);
 }
+if (import.meta.filename === process.argv[1]) { const [lat, lon] = (process.argv[2] || '').split(',').map(Number); console.log(Number.isFinite(lon) ? (await groundAt(lat, lon)).toFixed(1) + ' m' : 'Usage: node tools/ground.mjs lat,lon'); }

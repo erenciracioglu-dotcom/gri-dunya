@@ -20,7 +20,9 @@ Harita sahibinin iş listesi. Artan kota olduğunda "haydi Çanakkale'yi ekle" y
 - [x] Hızlı giderken yaşanan takılma: hücreler arka planda (`src/worker.js`) hazırlanıyor
 - [ ] Tarla ve zemin dokusu, sokak lambaları
 - [x] Canlı su (water.js dalgaları): deniz, göl, nehir
-- [ ] Diğer köprü ve viyadükler: şu an yol zemini izliyor. Osmangazi Köprüsü ilk aday
+- [x] Osmangazi Köprüsü (elle, üstünden geçiliyor) ve kuzeyinde Dilovası
+- [x] Karabiga: liman, kale surları, fener, sahil, santral ve iskelesi (açık kaynaklardan)
+- [ ] Diğer köprü ve viyadükler: şu an yol zemini izliyor
 - [ ] Bursa: Ulu Cami, Yeşil Türbe, Tophane saat kulesi elle
 - [ ] İznik: surlar ve Ayasofya elle
 - [ ] Bozcaada
