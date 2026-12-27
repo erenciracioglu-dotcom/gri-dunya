@@ -4,7 +4,9 @@
 
 ![Çanakkale, one of the first coloured towns](docs/canakkale.jpg)
 
-The first coloured area is the Çanakkale, Lapseki, Biga and Karabiga corner of Türkiye, joined by its real roads, with the 1915 Çanakkale Bridge modelled by hand.
+The first coloured area is the south of the Marmara Sea in Türkiye, from Keşan and the Gallipoli peninsula to İznik: about 879,000 buildings in 30 places, Bursa, Çanakkale, Bandırma and Yalova among them, and the roads between them. The 1915 Çanakkale Bridge is modelled by hand, and you can drive across it. Most building heights are estimates; click a building to see which.
+
+![The south of the Marmara Sea from above](docs/bolge.jpg)
 
 ![The 1915 Çanakkale Bridge](docs/kopru.jpg)
 

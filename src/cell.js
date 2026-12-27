@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { U, WALLS, ROOFS, ringArea, hash } from './geo.js';
+import { LAND, ROADC } from './colours.js';
 import { heightGrid } from './terrain.js';
 import { Builder, box2, rgb } from './shapes.js';
 import { streets, roadMesh } from './streets.js';
@@ -46,9 +47,7 @@ const treeGeo = (() => {
 })();
 const treeMat = new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true, vertexColors: true });
 
-const LAND = { base: '#d8d3ba', 0: '#a4bd80', 1: '#7d9c68', 2: ['#d3cf9c', '#c5c98f', '#dccfa0', '#bfc289'], 3: '#b9c98f', 4: '#a5b88d', 5: '#d0cbc2', 6: '#dcd6c6', 7: '#76a5b4', 8: '#86b070', 9: '#e8dbb0', 10: '#d3cbbb' };
 const GREY = { base: '#dfdfdd', 1: '#d5d6d3', 0: '#d9dad7', 7: '#c2c9cd' };
-const ROADC = ['#77766f', '#8b8982', '#d6c7a6', '#6d6862', '#cfc3ab'];
 
 function paint(cell, size, cm) {
   const c = document.createElement('canvas'); c.width = c.height = size;
@@ -84,6 +83,18 @@ export async function farCell(x, y, info, cm) {
   const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
   const group = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map, roughness: 1 }));
   return { x, y, group, dispose() { geo.dispose(); map.dispose(); group.material.dispose(); } };
+}
+
+// 16x16 cells from far away: one ready-made picture. The mask hides uncoloured cells and those already drawn in detail.
+export async function blockMesh(bx, by, v, small, cm) {
+  const S = small ? 32 : 64, load = new THREE.TextureLoader().loadAsync(`far/${bx}-${by}${small ? 's' : ''}.png?v=${v}`);
+  const [map, land] = await Promise.all([load, heightGrid(bx * 16, by * 16, 16, S, small ? 8 : 10)]);
+  const w = cm * 16, geo = new THREE.PlaneGeometry(w, w, S, S); geo.rotateX(-Math.PI / 2); geo.translate(w / 2, 0, w / 2);
+  const p = geo.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, land.g[i]); geo.computeVertexNormals();
+  map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
+  const mask = new THREE.DataTexture(new Uint8Array(1024), 16, 16);
+  const group = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map, alphaMap: mask, alphaTest: 0.5, roughness: 1 }));
+  return { bx, by, small, group, show(f) { const d = mask.image.data; for (let j = 0; j < 16; j++) for (let i = 0; i < 16; i++) d.fill(f(bx * 16 + i, by * 16 + j) ? 255 : 0, ((15 - j) * 16 + i) * 4, ((15 - j) * 16 + i) * 4 + 4); mask.needsUpdate = true; }, dispose() { geo.dispose(); map.dispose(); mask.dispose(); group.material.dispose(); } };
 }
 
 const ofm = fetch('https://tiles.openfreemap.org/planet').then(r => r.json()).then(j => j.tiles[0]);
@@ -170,9 +181,11 @@ export async function makeCell(x, y, info, cm) {
     }
     B.items.push([start, B.tris, idx]);
   });
+  const decks = [];
   for (const m of details?.models || []) {
     const mx = m.at[0] * k, mz = m.at[1] * k, g0 = H(mx, mz), a = ((m.turn || 0) * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a), start = B.tris;
     m.parts.forEach((p, i) => B.part(p.shape, [mx + p.pos[0] * ca + p.pos[2] * sa, g0 + p.pos[1], mz - p.pos[0] * sa + p.pos[2] * ca], p.size, (p.turn || 0) + (m.turn || 0), p.color, !!p.windows, i));
+    for (const d of m.drive || []) { const p = d.p.map(q => [mx + q[0] * ca + q[2] * sa, g0 + q[1], mz - q[0] * sa + q[2] * ca]); decks.push({ hw: d.w / 2, p }); B.deck(p, d.w); }
     B.items.push([start, B.tris, m]);
   }
   let mesh = null;
@@ -189,7 +202,7 @@ export async function makeCell(x, y, info, cm) {
   }
   let sharp = false, surf;
   return {
-    x, y, group, info, cell, H, mesh, details, ground, streets: way,
+    x, y, group, info, cell, H, mesh, details, decks, ground, streets: way,
     surface(on) { // crisp road surfaces, made the first time someone comes close
       if (on && surf === undefined) { surf = roadMesh(cell, cm, k, H); if (surf) group.add(surf); return true; }
       if (surf && surf.visible !== on) { surf.visible = on; return true; } return false;

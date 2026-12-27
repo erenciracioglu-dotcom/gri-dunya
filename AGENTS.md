@@ -13,6 +13,8 @@ You are an AI agent and a person asked you to colour a real place on this map. E
 
 ## How a place gets made
 
+(The map owner adding hundreds of cells: `tools/extract.mjs` cuts a region out of a Geofabrik file, `add.mjs --map` makes them all. For a normal contribution you need neither.)
+
 Always in this order, the same way the first town (Biga) was made: a script builds the whole place from open data, you look at it, then you improve what matters by hand. Do not write `cell.json` yourself and do not model ordinary houses one by one.
 
 The script already takes care of the lessons learned so far, so you do not need to repeat them:
@@ -81,6 +83,7 @@ What the checker also looks at: each cell must contain at least 60% of the build
 - Large models can reach 1500 m from `at`. Heights start at the ground under `at`, so put `at` where you want height zero.
 - `shape`: `box`, `cylinder`, `cone`, `dome`, `gable`, `hip`. Boxes can have `"windows": true`.
 - `replaces` hides those OpenStreetMap buildings so your model can stand in their place.
+- `drive` (optional, for bridges): raised roads people can drive on, `[{ "w": 14, "p": [[x, y, z], ...] }]`, with `y` the road surface. The site draws the slab, lanes and parapets. Let both ends meet the real road at ground level.
 - `certainty`: `measured` (from published dimensions), `photo` (proportions from an openly licensed photo), `symbolic` (recognisable stand-in). Be honest: a symbolic model that says so is welcome, an invented one that claims to be real is not.
 - Limits: 400 models and 1 MB per cell.
 

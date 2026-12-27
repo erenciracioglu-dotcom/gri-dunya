@@ -5,6 +5,7 @@ import http from 'node:http';
 import { createHash } from 'node:crypto';
 import { build } from 'esbuild';
 import { x2lon, y2lat } from '../src/geo.js';
+import { B, blockPictures } from './overview.mjs';
 import { checkCell, checkDetails, LIMITS } from './rules.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..'), DIST = path.join(ROOT, 'dist'), CELLS = path.join(ROOT, 'cells');
@@ -31,7 +32,11 @@ if (problems.length) { console.error(problems.slice(0, 40).join('\n')); process.
 // A place opens at its most built-up 3x3 cells: the plain average of a town and its long roads would land in a field.
 const centre = at => { let best = [0]; for (const [x, y] of at) { let w = 0, sx = 0, sy = 0; for (const [a, b, n] of at) if (Math.abs(a - x) < 2 && Math.abs(b - y) < 2) { w += n; sx += (a + 0.5) * n; sy += (b + 0.5) * n; } if (w > best[0]) best = [w, sx / w, sy / w]; } return { lat: +y2lat(best[2]).toFixed(5), lon: +x2lon(best[1]).toFixed(5) }; };
 const openAt = JSON.parse(fs.readFileSync('open-at.json', 'utf8')); // the owner's hand-picked opening points
-const index = { cells, places: [...places.values()].map(({ at, ...p }) => { const o = openAt[p.name + '|' + p.by.join()]; return { ...p, ...(o ? { lat: o[0], lon: o[1] } : centre(at)) }; }).sort((a, b) => (a.added < b.added ? 1 : -1)) };
+// Cells of the same place and author share one entry, to keep the index small
+const groups = [], packed = {}, gi = new Map(), blocks = new Map();
+for (const [id, { n, d, v, ...g }] of Object.entries(cells)) { const k = JSON.stringify(g); if (!gi.has(k)) { gi.set(k, groups.length); groups.push(g); } packed[id] = [gi.get(k), n, v, ...(d ? [d] : [])]; const [x, y] = id.split('-').map(Number), b = Math.floor(x / B) + '-' + Math.floor(y / B); if (!blocks.has(b)) blocks.set(b, []); blocks.get(b).push([x, y, v]); }
+const far = Object.fromEntries([...blocks].map(([k, l]) => [k, createHash('sha256').update('2' + l.join()).digest('hex').slice(0, 8)]));
+const index = { groups, cells: packed, far, places: [...places.values()].map(({ at, ...p }) => { const o = openAt[p.name + '|' + p.by.join()]; return { ...p, ...(o ? { lat: o[0], lon: o[1] } : centre(at)) }; }).sort((a, b) => (a.added < b.added ? 1 : -1)) };
 
 fs.rmSync(DIST, { recursive: true, force: true }); fs.mkdirSync(DIST, { recursive: true });
 await build({ entryPoints: [path.join(ROOT, 'src/main.js')], outfile: path.join(DIST, 'app.js'), bundle: true, minify: true, format: 'esm', target: 'es2022', logLevel: 'warning' });
@@ -39,6 +44,13 @@ await build({ entryPoints: [path.join(ROOT, 'src/app.css')], outfile: path.join(
 fs.copyFileSync(path.join(ROOT, 'src/index.html'), path.join(DIST, 'index.html'));
 fs.cpSync(path.join(ROOT, 'public'), DIST, { recursive: true });
 if (fs.existsSync(CELLS)) fs.cpSync(CELLS, path.join(DIST, 'cells'), { recursive: true });
+// Pictures for the view from high up. Kept in .cache so only changed blocks are drawn again.
+const keep = path.join(ROOT, '.cache', 'far'); fs.mkdirSync(keep, { recursive: true }); fs.mkdirSync(path.join(DIST, 'far'));
+for (const [k, list] of blocks) {
+  const [bx, by] = k.split('-').map(Number), f = path.join(keep, `${k}-${far[k]}`);
+  if (!fs.existsSync(f + 's')) { const [a, b] = blockPictures(bx, by, list, (x, y) => JSON.parse(fs.readFileSync(path.join(CELLS, `${x}-${y}`, 'cell.json')))); fs.writeFileSync(f, a); fs.writeFileSync(f + 's', b); }
+  fs.copyFileSync(f, path.join(DIST, 'far', k + '.png')); fs.copyFileSync(f + 's', path.join(DIST, 'far', k + 's.png'));
+}
 fs.writeFileSync(path.join(DIST, 'index.json'), JSON.stringify(index));
 console.log(`${Object.keys(cells).length} cells, ${index.places.length} places, ${index.places.reduce((s, p) => s + p.buildings, 0)} buildings. Everything passed.`);
 

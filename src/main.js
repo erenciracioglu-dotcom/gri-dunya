@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { MapControls } from 'three/addons/controls/MapControls.js';
 import { lon2x, lat2y, x2lon, y2lat, cellMeters, U } from './geo.js';
 import { heightGrid } from './terrain.js';
-import { makeCell, farCell, night } from './cell.js';
+import { makeCell, farCell, blockMesh, night } from './cell.js';
 import { makeCar } from './car.js';
 import { T, lang, setLang } from './text.js';
 
@@ -19,6 +19,8 @@ let dirty = true, mode = 'globe';
 const touch = () => { dirty = true; };
 
 const index = await fetch('index.json', { cache: 'no-cache' }).then(r => r.json());
+index.cells = Object.fromEntries(Object.entries(index.cells).map(([k, [g, n, v, d]]) => [k, { ...index.groups[g], n, v, d }]));
+const cellList = Object.keys(index.cells).map(k => [k, ...k.split('-').map(Number)]);
 const places = index.places; // [{name, by[], cells[], buildings, lat, lon, link?}]
 
 /* ---------- Globe ---------- */
@@ -32,7 +34,8 @@ const v3 = (lat, lon, r = 1) => { const a = (lat * Math.PI) / 180, b = (lon * Ma
   globe.add(new THREE.HemisphereLight('#ffffff', '#c9c9c4', 2.2)); const d = new THREE.DirectionalLight('#ffffff', 1.6); d.position.set(-2, 2, 3); globe.add(d);
 }
 const pinMat = new THREE.MeshBasicMaterial({ color: '#b4583a' });
-const pins = places.map(p => {
+const lone = []; for (const p of [...places].sort((a, b) => b.buildings - a.buildings)) if (!lone.some(q => v3(q.lat, q.lon).angleTo(v3(p.lat, p.lon)) < 0.05)) lone.push(p); // neighbours share one pin
+const pins = lone.map(p => {
   const g = new THREE.Group(), n = v3(p.lat, p.lon);
   const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.0022, 0.0022, 0.07, 6), pinMat); stick.position.y = 0.035;
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.013, 16, 12), pinMat); head.position.y = 0.075; g.add(stick, head);
@@ -53,56 +56,73 @@ const hemi = new THREE.HemisphereLight('#e8f0f5', '#b7ad98', 1.5), sun = new THR
 sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6; scene.add(hemi, sun, sun.target);
 const sunDir = new THREE.Vector3();
 const controls = new MapControls(camera, renderer.domElement);
-Object.assign(controls, { enableDamping: true, dampingFactor: 0.09, maxPolarAngle: 1.52, minDistance: 12, maxDistance: 32000, zoomToCursor: true, enabled: false, mouseButtons: { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN } });
+Object.assign(controls, { enableDamping: true, dampingFactor: 0.09, maxPolarAngle: 1.52, minDistance: 12, maxDistance: 160000, zoomToCursor: true, enabled: false, mouseButtons: { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN } });
 controls.addEventListener('change', touch);
 
 let O = null; // origin: { x, y (cells), cm, far }
 const live = new Map(), busy = new Set(), failed = new Map();
 const distant = new Map(), busyFar = new Set(); // coloured cells further out, as pictures only
 const dropFar = k => { const c = distant.get(k); if (c) { scene.remove(c.group); c.dispose(); distant.delete(k); } };
+const blocks = new Map(), busyBlock = new Set(); // 16x16 cells in one picture, for the view from high up
+const dropBlock = k => { const c = blocks.get(k); if (c) { scene.remove(c.group); c.dispose(); blocks.delete(k); } };
 const world = (lat, lon) => new THREE.Vector3((lon2x(lon) - O.x) * O.cm, 0, (lat2y(lat) - O.y) * O.cm);
 const where = p => [y2lat(p.z / O.cm + O.y), x2lon(p.x / O.cm + O.x)];
 const ground = (x, z) => { const cx = x / O.cm + O.x, cy = z / O.cm + O.y, c = live.get(Math.floor(cx) + '-' + Math.floor(cy)); return c ? c.H((cx % 1) * O.cm, (cy % 1) * O.cm) : O.far ? O.far.at(cx, cy) : 0; };
 
 function drop(k) { const c = live.get(k); if (c) { scene.remove(c.group); c.dispose(); live.delete(k); } }
 async function setOrigin(lat, lon) {
-  for (const k of [...live.keys()]) drop(k); for (const k of [...distant.keys()]) dropFar(k);
+  for (const k of [...live.keys()]) drop(k); for (const k of [...distant.keys()]) dropFar(k); for (const k of [...blocks.keys()]) dropBlock(k);
   if (O?.mesh) { scene.remove(O.mesh); O.mesh.geometry.dispose(); }
   failed.clear();
   const o = (O = { x: Math.floor(lon2x(lon)), y: Math.floor(lat2y(lat)), cm: cellMeters(lat), id: Math.random() });
   return horizon(o, o.x, o.y);
 }
 // Distant land, about 60 km around, so there is always a horizon. Rebuilt around the traveller on long trips.
-async function horizon(o, hx, hy) {
-  const S = 200, W = 64, x0 = hx - W / 2, y0 = hy - W / 2, g = await heightGrid(x0, y0, W, S, 10);
+async function horizon(o, hx, hy, wide = false) {
+  const S = wide ? 256 : 200, W = wide ? 256 : 64, x0 = hx - W / 2, y0 = hy - W / 2, g = await heightGrid(x0, y0, W, S, wide ? 8 : 10);
   if (O !== o) return false;
   const geo = new THREE.PlaneGeometry(W * o.cm, W * o.cm, S, S); geo.rotateX(-Math.PI / 2); geo.translate((x0 + W / 2 - o.x) * o.cm, 0, (y0 + W / 2 - o.y) * o.cm);
   const p = geo.attributes.position, col = new Float32Array(p.count * 3), land = new THREE.Color('#dcdcda'), sea = new THREE.Color('#bcc5ca');
   for (let i = 0; i < p.count; i++) { const h = g.g[i], c = h < 0.6 ? sea : land; p.setY(i, h); col.set([c.r, c.g, c.b], i * 3); }
   geo.computeVertexNormals(); geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   if (o.mesh) { scene.remove(o.mesh); o.mesh.geometry.dispose(); }
-  o.hx = hx; o.hy = hy; o.moving = false; o.farGeo = g; o.mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 8 }));
+  o.hx = hx; o.hy = hy; o.wide = wide; o.moving = false; o.farGeo = g; o.mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 8 }));
   o.far = { at: (cx, cy) => g.height((cx - x0) / W, (cy - y0) / W) }; scene.add(o.mesh); sink(); return true;
 }
 // Push the coarse land below the detailed cells
-function sink() {
+let covers = false;
+const sink = () => { covers = true; };
+function cover() {
+  covers = false; const over = new Set(), n = (x, y) => x * 65536 + y;
+  for (const m of [live, distant]) for (const c of m.values()) over.add(n(c.x, c.y));
+  for (const b of blocks.values()) b.show((x, y) => !over.has(n(x, y)) && !!index.cells[x + '-' + y]);
+  for (const [k, x, y] of cellList) if (blocks.has(Math.floor(x / 16) + '-' + Math.floor(y / 16))) over.add(n(x, y));
+  const M = O.wide ? 1 : 0.4, deep = O.wide ? 500 : 70;
   const p = O.mesh.geometry.attributes.position;
   for (let i = 0; i < p.count; i++) {
     const cx = p.getX(i) / O.cm + O.x, cy = p.getZ(i) / O.cm + O.y; let near = false;
-    for (const m of [live, distant]) for (const c of m.values()) if (cx > c.x - 0.4 && cx < c.x + 1.4 && cy > c.y - 0.4 && cy < c.y + 1.4) { near = true; break; }
-    p.setY(i, O.farGeo.g[i] - (near ? 70 : 2));
+    near = over.has(n(Math.floor(cx), Math.floor(cy))) || over.has(n(Math.floor(cx - M), Math.floor(cy - M))) || over.has(n(Math.floor(cx + M), Math.floor(cy - M))) || over.has(n(Math.floor(cx - M), Math.floor(cy + M))) || over.has(n(Math.floor(cx + M), Math.floor(cy + M)));
+    p.setY(i, O.farGeo.g[i] - (near ? deep : 2));
   }
   p.needsUpdate = true;
 }
 let settled = 0;
 function stream() {
-  if (busy.size || busyFar.size) settled = performance.now();
+  if (busy.size || busyFar.size || busyBlock.size || O?.moving) settled = performance.now();
   if (mode !== 'city' || !O?.mesh) return;
-  const t = controls.target, cx = t.x / O.cm + O.x, cy = t.z / O.cm + O.y, alt = camera.position.distanceTo(t), R = alt > 9000 ? 1.2 : alt > 3500 ? 3.6 : 2.6, want = [];
-  if (!O.moving && Math.hypot(cx - O.hx, cy - O.hy) > 12) { O.moving = true; horizon(O, Math.floor(cx), Math.floor(cy)).then(touch, () => { O.moving = false; }); }
-  const RF = alt > 2200 ? Math.min(26, 8 + alt / 1100) : 6, far = [];
-  for (const k in index.cells) { const [x, y] = k.split('-').map(Number), d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy); if (d < RF && !live.has(k) && !distant.has(k) && !busyFar.has(k)) far.push([d, k, x, y]); }
-  for (const [k, c] of distant) if (live.has(k) || Math.hypot(c.x + 0.5 - cx, c.y + 0.5 - cy) > RF + 3) { dropFar(k); touch(); }
+  const t = controls.target, cx = t.x / O.cm + O.x, cy = t.z / O.cm + O.y, alt = camera.position.distanceTo(t), R = alt > 14000 ? -1 : alt > 9000 ? 1.2 : alt > 3500 ? 3.6 : 2.6, want = [];
+  const wide = alt > (O.wide ? 22000 : 26000);
+  if (!O.moving && (wide !== !!O.wide || Math.hypot(cx - O.hx, cy - O.hy) > (wide ? 40 : 12))) { O.moving = true; horizon(O, Math.floor(cx), Math.floor(cy), wide).then(touch, () => { O.moving = false; }); }
+  const RB = Math.min(150, 12 + alt / 600), small = alt > 60000, wantB = [];
+  for (const k in index.far) { const [bx, by] = k.split('-').map(Number), d = Math.hypot(Math.max(bx * 16 - cx, 0, cx - bx * 16 - 16), Math.max(by * 16 - cy, 0, cy - by * 16 - 16)), have = blocks.get(k); if (d < RB && (!have || have.small !== small) && !busyBlock.has(k) && (failed.get('b' + k) || 0) < 3) wantB.push([d, k, bx, by]); else if (have && d > RB + 6) { dropBlock(k); sink(); touch(); } }
+  wantB.sort((a, b) => a[0] - b[0]);
+  for (const [, k, bx, by] of wantB.slice(0, Math.max(0, 6 - busyBlock.size))) {
+    busyBlock.add(k); const o = O;
+    blockMesh(bx, by, index.far[k], small, o.cm).then(c => { busyBlock.delete(k); if (O !== o) return c.dispose(); dropBlock(k); c.group.position.set((bx * 16 - o.x) * o.cm, 0, (by * 16 - o.y) * o.cm); blocks.set(k, c); scene.add(c.group); sink(); touch(); stream(); }).catch(() => { busyBlock.delete(k); failed.set('b' + k, (failed.get('b' + k) || 0) + 1); });
+  }
+  const RF = alt > 9000 ? 0 : 5, far = [];
+  for (const [k, x, y] of cellList) { const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy); if (d < RF && !live.has(k) && !distant.has(k) && !busyFar.has(k)) far.push([d, k, x, y]); }
+  for (const [k, c] of distant) if (live.has(k) || Math.hypot(c.x + 0.5 - cx, c.y + 0.5 - cy) > RF + 2) { dropFar(k); sink(); touch(); }
   far.sort((a, b) => a[0] - b[0]);
   for (const [, k, x, y] of far.slice(0, Math.max(0, 6 - busyFar.size))) {
     busyFar.add(k); const o = O;
@@ -113,7 +133,7 @@ function stream() {
     if (d < R + 0.2 && !live.has(k) && !busy.has(k) && (failed.get(k) || 0) < 3) want.push([d - (index.cells[k] ? 1.5 : 0), k, x, y]);
   }
   want.sort((a, b) => a[0] - b[0]);
-  for (const [k, c] of live) if (Math.hypot(c.x + 0.5 - cx, c.y + 0.5 - cy) > R + 1.6) { drop(k); touch(); }
+  for (const [k, c] of live) if (Math.hypot(c.x + 0.5 - cx, c.y + 0.5 - cy) > R + 1.6) { drop(k); sink(); touch(); }
   for (const [, k, x, y] of want.slice(0, Math.max(0, 4 - busy.size))) {
     busy.add(k); const o = O;
     makeCell(x, y, index.cells[k], o.cm).then(c => {
@@ -121,7 +141,7 @@ function stream() {
       c.group.position.set((x - o.x) * o.cm, 0, (y - o.y) * o.cm); live.set(k, c); scene.add(c.group); dropFar(k); sink(); shadow = true; touch(); stream();
     }).catch(e => { busy.delete(k); failed.set(k, (failed.get(k) || 0) + 1); console.warn(k, e.message); });
   }
-  $('load').hidden = !busy.size && !busyFar.size; scene.fog.density = 0.000024 * Math.min(1, 5000 / alt); // clearer air the higher you are
+  $('load').hidden = !busy.size && !busyFar.size && !busyBlock.size; scene.fog.density = 0.000024 * Math.min(1, 5000 / alt); // clearer air the higher you are
   const low = move === 'walk' || move === 'car' || camera.position.y - ground(camera.position.x, camera.position.z) < 260;
   for (const c of live.values()) if (c.surface(low && Math.hypot(c.x + 0.5 - cx, c.y + 0.5 - cy) < 1.3)) touch();
   for (const c of live.values()) if (c.sharpen(alt < 1100 && Math.floor(cx) === c.x && Math.floor(cy) === c.y)) touch();
@@ -163,6 +183,21 @@ addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', ()
 const cellAt = (x, z) => live.get(Math.floor(x / O.cm + O.x) + '-' + Math.floor(z / O.cm + O.y));
 const local = (c, x, z) => [x - (c.x - O.x) * O.cm, z - (c.y - O.y) * O.cm];
 const roadAt = (x, z) => { const c = cellAt(x, z); return c ? c.streets.road(...local(c, x, z)) : null; };
+// Raised roads (bridges). Returns the one at this height (y = null: any height), or null
+function deckAt(x, z, y, slack = 0.4) {
+  let best = null;
+  for (const c of live.values()) if (c.decks?.length) {
+    const [lx, lz] = local(c, x, z);
+    for (const d of c.decks) for (let i = 0; i + 1 < d.p.length; i++) {
+      const a = d.p[i], b = d.p[i + 1], dx = b[0] - a[0], dz = b[2] - a[2], l = Math.hypot(dx, dz), t = Math.max(0, Math.min(1, ((lx - a[0]) * dx + (lz - a[2]) * dz) / (l * l))), px = a[0] + dx * t, pz = a[2] + dz * t, lat = Math.hypot(lx - px, lz - pz), h = a[1] + (b[1] - a[1]) * t;
+      if (lat <= d.hw + slack && (y === null || Math.abs(h - y) < 4) && (!best || lat < best.d)) best = { d: lat, hw: d.hw, h, x: px + x - lx, z: pz + z - lz, dx: dx / l, dz: dz / l };
+    }
+  }
+  return best;
+}
+const foot = (x, z, y) => { const d = deckAt(x, z, y), g = ground(x, z); return d ? (g > d.h && g - d.h < 3 ? g : d.h) : g; };
+// Parapets: nobody falls off where the ground is far below
+function hold(y, edge) { const d = deckAt(P.x, P.z, y, 8); if (!d || d.d <= d.hw - edge || d.h - ground(P.x, P.z) < 1.5) return false; const k = (d.hw - edge) / d.d; P.x = d.x + (P.x - d.x) * k; P.z = d.z + (P.z - d.z) * k; return true; }
 const pushAt = (x, z, r) => { const c = cellAt(x, z); return c ? c.streets.push(...local(c, x, z), r) : null; };
 
 let move = 'map', yaw = 0, pitch = 0, awake = 0, inside = false, flySpeed = 1, carDist = 7.8;
@@ -174,7 +209,8 @@ const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 // Put the car on the nearest road, pointing along it
 function spawn(x, z) {
-  let best = null;
+  let best = null; const dk = deckAt(x, z, ride.y, 3) || (ground(x, z) < 0.8 ? deckAt(x, z, null, 60) : null);
+  if (dk) { let a = Math.atan2(-dk.dx, -dk.dz); if (Math.cos(a - yaw) < 0) a += Math.PI; ride.yaw = a; P.set(dk.x, dk.h, dk.z); Object.assign(ride, { v: 0, steer: 0, cam: a, lx: 0, ly: 0, y: dk.h }); return wake(); }
   for (const c of live.values()) { const [lx, lz] = local(c, x, z); if (Math.abs(lx - O.cm / 2) > O.cm * 1.5 || Math.abs(lz - O.cm / 2) > O.cm * 1.5) continue; const r = c.streets.road(lx, lz, true); if (r && (!best || r.d < best.d)) best = { ...r, x: r.x + x - lx, z: r.z + z - lz }; }
   if (best) { x = best.x; z = best.z; let a = Math.atan2(-best.dx, -best.dz); if (Math.cos(a - yaw) < 0) a += Math.PI; ride.yaw = a; x += Math.cos(a) * Math.min(1.5, best.hw * 0.4); z -= Math.sin(a) * Math.min(1.5, best.hw * 0.4); } else ride.yaw = yaw;
   P.set(x, ground(x, z), z); Object.assign(ride, { v: 0, steer: 0, cam: ride.yaw, lx: 0, ly: 0, y: P.y }); wake();
@@ -186,7 +222,7 @@ function setMove(m) {
   controls.enabled = m === 'map'; car.group.visible = m === 'car'; $('speed').hidden = m !== 'car'; document.body.dataset.move = m;
   const t = controls.target;
   if (m === 'fly') { P.copy(camera.position); pitch = was === 'map' ? Math.asin(dir.y) : -0.25; if (was !== 'map') P.y += 25; }
-  if (m === 'walk') { P.set(t.x, 0, t.z); if (was === 'car') { P.x += Math.cos(yaw) * 2; P.z -= Math.sin(yaw) * 2; } for (let i = 0; i < 6; i++) { const q = pushAt(P.x, P.z, 0.45); if (!q) break; P.x += q[0]; P.z += q[1]; } pitch = 0; P.y = ground(P.x, P.z); }
+  if (m === 'walk') { const high = was === 'car' ? ride.y : -99; P.set(t.x, 0, t.z); if (was === 'car') { P.x += Math.cos(yaw) * 2; P.z -= Math.sin(yaw) * 2; } for (let i = 0; i < 6; i++) { const q = pushAt(P.x, P.z, 0.45); if (!q) break; P.x += q[0]; P.z += q[1]; } pitch = 0; P.y = foot(P.x, P.z, high); }
   if (m === 'car') spawn(t.x, t.z);
   if (m === 'map') { t.y = ground(t.x, t.z); if (was !== 'fly') camera.position.set(t.x + Math.sin(yaw) * 160, t.y + 130, t.z + Math.cos(yaw) * 160); controls.update(); }
   camera.near = m === 'map' || m === 'fly' ? 1 : 0.3; camera.fov = { map: 50, fly: 60, walk: 68, car: 60 }[m]; camera.updateProjectionMatrix();
@@ -240,19 +276,19 @@ function fly(dt, f, s, run) {
 function stroll(dt, f, s, turn, run) {
   if (turn) { yaw += turn * dt * 1.6; wake(); }
   const l = Math.max(1, Math.hypot(f, s)), v = (run ? 9 : 3.2) / l; vel.lerp(new THREE.Vector3((-Math.sin(yaw) * f + Math.cos(yaw) * s) * v, 0, (-Math.cos(yaw) * f - Math.sin(yaw) * s) * v), 1 - Math.exp(-dt * 10));
-  P.x += vel.x * dt; P.z += vel.z * dt; const q = pushAt(P.x, P.z, 0.45); if (q) { P.x += q[0]; P.z += q[1]; }
-  if (vel.lengthSq() > 0.001) wake(); P.y += (ground(P.x, P.z) - P.y) * Math.min(1, dt * 12); camera.position.set(P.x, P.y + 1.8, P.z); camera.rotation.set(pitch, yaw, 0, 'YXZ'); controls.target.copy(P);
+  P.x += vel.x * dt; P.z += vel.z * dt; hold(P.y, 0.7); const q = deckAt(P.x, P.z, P.y) ? null : pushAt(P.x, P.z, 0.45); if (q) { P.x += q[0]; P.z += q[1]; }
+  if (vel.lengthSq() > 0.001) wake(); P.y += (foot(P.x, P.z, P.y) - P.y) * Math.min(1, dt * 12); camera.position.set(P.x, P.y + 1.8, P.z); camera.rotation.set(pitch, yaw, 0, 'YXZ'); controls.target.copy(P);
 }
 function drive(dt, f, s) {
-  const r = ride, road = roadAt(P.x, P.z), onRoad = road && road.d < road.hw + 1.2, top = onRoad ? 38 : 11, brake = on('Space');
+  const r = ride, dk = deckAt(P.x, P.z, r.y), road = dk || roadAt(P.x, P.z), onRoad = road && road.d < road.hw + 1.2, top = onRoad ? 38 : 11, brake = on('Space');
   if (f > 0) r.v += (r.v < 0 ? 14 : 7.5 * Math.max(0, 1 - r.v / top)) * f * dt; else if (f < 0) r.v = r.v > 0.4 ? r.v + 13 * f * dt : Math.max(-7, r.v + 4.5 * f * dt); else r.v -= Math.sign(r.v) * Math.min(Math.abs(r.v), (0.7 + Math.abs(r.v) * 0.22) * dt);
   if (brake) r.v -= Math.sign(r.v) * Math.min(Math.abs(r.v), 17 * dt); if (r.v > top) r.v -= (r.v - top) * 1.8 * dt;
   const lim = 0.62 / (1 + (Math.abs(r.v) / 9) ** 1.7); r.steer += (s * lim - r.steer) * Math.min(1, dt * 7);
-  r.yaw -= (r.v / 2.47) * Math.tan(r.steer) * dt; const fx = -Math.sin(r.yaw), fz = -Math.cos(r.yaw); P.x += fx * r.v * dt; P.z += fz * r.v * dt;
+  r.yaw -= (r.v / 2.47) * Math.tan(r.steer) * dt; const fx = -Math.sin(r.yaw), fz = -Math.cos(r.yaw); P.x += fx * r.v * dt; P.z += fz * r.v * dt; if (hold(r.y, 1.25)) r.v *= Math.exp(-dt * 0.8);
   if (!road || road.d > road.hw) for (const o of [1.15, -1.15]) { // open data sometimes puts a building across a street, so the road itself is always free
     const q = pushAt(P.x + fx * o, P.z + fz * o, 0.95); if (!q) continue; const l = Math.hypot(...q) || 1; P.x += q[0]; P.z += q[1]; r.v *= 1 - 0.85 * Math.abs((q[0] * fx + q[1] * fz) / l);
   }
-  const lift = onRoad ? 0.13 : 0.02, G = (a, b) => ground(P.x + fx * a - fz * b, P.z + fz * a + fx * b), hf = G(1.25, 0), hb = G(-1.25, 0), hr = G(0, 0.8), hl = G(0, -0.8);
+  const lift = dk ? 0.02 : onRoad ? 0.13 : 0.02, G = (a, b) => foot(P.x + fx * a - fz * b, P.z + fz * a + fx * b, r.y), hf = G(1.25, 0), hb = G(-1.25, 0), hr = G(0, 0.8), hl = G(0, -0.8);
   P.y = (hf + hb) / 2 + lift; r.y += (P.y - r.y) * Math.min(1, dt * 14); const g = car.group;
   g.position.set(P.x, r.y, P.z); g.rotation.set(Math.atan2(hf - hb, 2.5), r.yaw, Math.atan2(hr - hl, 1.6)); car.body.rotation.z = r.steer * Math.min(1, Math.abs(r.v) / 12) * 0.09; car.body.rotation.x = (f < 0 && r.v > 1) || brake ? -0.012 * Math.min(1, r.v / 8) : 0.008 * Math.max(0, f);
   for (const w of car.wheels) { w.roll.rotation.x -= (r.v * dt) / 0.32; if (w.front) w.turn.rotation.y = -r.steer; }
@@ -344,7 +380,7 @@ setInterval(() => {
   if (mode !== 'city' || move !== 'map' || flight || !O) return; const d = camera.position.clone().sub(controls.target), r = d.length(), [lat, lon] = where(controls.target);
   const h = `#${lat.toFixed(5)},${lon.toFixed(5)},${Math.round(r)},${Math.round(((Math.atan2(d.x, -d.z) * 180) / Math.PI + 360) % 360)},${Math.round((Math.asin(d.y / r) * 180) / Math.PI)}`; if (h !== location.hash) history.replaceState(null, '', h);
 }, 900);
-function fromHash() { const m = location.hash.slice(1).split(',').map(Number); if (m.length >= 2 && m.every(isFinite) && Math.abs(m[0]) < 84) { go(m[0], m[1], { dist: Math.min(32000, Math.max(15, m[2] || 1150)), dir: m[3] ?? 200, tilt: m[4] ?? 38, still: true }); return true; } }
+function fromHash() { const m = location.hash.slice(1).split(',').map(Number); if (m.length >= 2 && m.every(isFinite) && Math.abs(m[0]) < 84) { go(m[0], m[1], { dist: Math.min(160000, Math.max(15, m[2] || 1150)), dir: m[3] ?? 200, tilt: m[4] ?? 38, still: true }); return true; } }
 addEventListener('hashchange', fromHash); if (!fromHash()) document.body.dataset.mode = 'globe';
 let last = performance.now();
 renderer.setAnimationLoop(now => {
@@ -356,7 +392,9 @@ renderer.setAnimationLoop(now => {
   }
   if (!O?.mesh) return;
   if (flight) { const k = Math.min(1, (now - flight.t0) / 2600), e = 1 - (1 - k) ** 3; camera.position.lerpVectors(flight.start, flight.end, e); dirty = true; if (k >= 1 || drag || keys.size) flight = null; }
-  steer(dt); if (now - awake < 900) dirty = true; if (!dirty) return; dirty = false; sky.position.copy(camera.position); light(); renderer.render(scene, camera);
+  steer(dt); if (now - awake < 900) dirty = true; if (!dirty) return; dirty = false; sky.position.copy(camera.position); if (covers && O?.mesh) cover();
+  { const alt = camera.position.distanceTo(controls.target), near = alt > 3000 ? alt / 300 : move === 'map' || move === 'fly' ? 1 : 0.3, far = Math.max(90000, alt * 5); if (Math.abs(camera.near / near - 1) > 0.05) { camera.near = near; camera.far = far; camera.updateProjectionMatrix(); sky.scale.setScalar(far / 90000); } }
+  light(); renderer.render(scene, camera);
 });
 // For the screenshot test
-window.__gd = { get ready() { return (mode === 'globe' && !location.hash) || (live.size > 2 && !busy.size && !busyFar.size && performance.now() - settled > 700); }, get info() { return { mode, cells: live.size, coloured: [...live.values()].filter(c => !c.cell.grey).length, failed: [...failed], calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, setMove, setDusk, touch, keys, P, ride, spawn, camera };
+window.__gd = { get ready() { return (mode === 'globe' && !location.hash) || ((live.size > 2 || (O?.mesh && camera.position.distanceTo(controls.target) > 14000)) && !busy.size && !busyFar.size && !busyBlock.size && !O?.moving && performance.now() - settled > 700); }, get info() { return { mode, cells: live.size, coloured: [...live.values()].filter(c => !c.cell.grey).length, failed: [...failed], calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, setMove, setDusk, touch, keys, P, ride, spawn, camera, ground, world, deckAt };

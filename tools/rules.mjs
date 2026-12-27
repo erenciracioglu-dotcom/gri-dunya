@@ -72,7 +72,7 @@ export function checkDetails(d, id) {
   let parts = 0;
   d.models.forEach((m, i) => {
     const k = `${w} model ${i}`;
-    if (!keys(m, ['name', 'at', 'sources', 'certainty', 'parts'], ['turn', 'replaces', 'note'], k, out)) return;
+    if (!keys(m, ['name', 'at', 'sources', 'certainty', 'parts'], ['turn', 'replaces', 'note', 'drive'], k, out)) return;
     if (ADDRESS.test(m.name) || ADDRESS.test(m.note)) out.push(`${k}: no web addresses in the name or note`);
     if (!text(m.name, 80)) out.push(`${k}: bad name`);
     if (m.note !== undefined && !text(m.note, 400)) out.push(`${k}: bad note`);
@@ -81,6 +81,7 @@ export function checkDetails(d, id) {
     if (!['measured', 'photo', 'symbolic'].includes(m.certainty)) out.push(`${k}: certainty is measured, photo or symbolic`);
     if (m.replaces !== undefined && !(Array.isArray(m.replaces) && m.replaces.length < 40 && m.replaces.every(v => /^[wrn]\d{1,14}$/.test(v)))) out.push(`${k}: bad replaces`);
     checkSources(m.sources, k, out);
+    if (m.drive !== undefined && !(Array.isArray(m.drive) && m.drive.length <= 20 && m.drive.every(d => d && Object.keys(d).sort().join() === 'p,w' && isNum(d.w, 3, 40) && Array.isArray(d.p) && d.p.length > 1 && d.p.length <= 400 && d.p.every(q => Array.isArray(q) && q.length === 3 && q.every(v => isNum(v, -1500, 1500)))))) out.push(`${k}: bad drive`);
     if (!Array.isArray(m.parts) || !m.parts.length || m.parts.length > 3000) return out.push(`${k}: 1 to 3000 parts`);
     parts += m.parts.length;
     m.parts.forEach((p, j) => {

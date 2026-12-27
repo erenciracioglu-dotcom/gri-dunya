@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { checkCell, checkDetails, checkScope } from './rules.mjs';
-const CELLS = path.resolve(import.meta.dirname, '../cells'), id = fs.readdirSync(CELLS)[0], taken = new Set(fs.readdirSync(CELLS));
+const CELLS = path.resolve(import.meta.dirname, '../cells'), id = '9431-6188', taken = new Set(fs.readdirSync(CELLS));
 const good = () => JSON.parse(fs.readFileSync(path.join(CELLS, id, 'cell.json')));
 const bad = (name, fn, re) => { const c = good(); fn(c); const o = checkCell(c, id); assert(o.some(m => re.test(m)), `${name}: ${o}`); console.log('rejected:', name); };
 const scope = (name, files, ok) => { assert.equal(checkScope(files, taken).problems.length === 0, ok, name); console.log(ok ? 'accepted:' : 'rejected:', name); };

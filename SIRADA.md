@@ -8,12 +8,14 @@ Harita sahibinin iş listesi. Artan kota olduğunda "haydi Çanakkale'yi ekle" y
 **Kota çoksa:** aşağıdaki elle modelleme işlerinden al. Asıl güzelleştiren onlar.
 
 ## Yeni yerler
-- [x] Çanakkale, Lapseki, Karabiga ve Biga ile aralarındaki yollar
+- [x] Güney Marmara: Keşan ve Gelibolu Yarımadası'ndan İznik'e 30 yer (Yenice, Susurluk ve Bursa'nın güneyindeki Orhaneli, Keles, Büyükorhan, Harmancık yok)
 - [x] 1915 Çanakkale Köprüsü (elle)
 - [ ] Çanakkale: saat kulesi, Çimenlik Kalesi, Truva atı, kordon elle
-- [ ] Köprünün üstünden arabayla geçiş (araba şu an yalnız yerde gidiyor)
+- [x] Köprünün üstünden arabayla geçiş
+- [ ] Diğer köprü ve viyadükler: şu an yol zemini izliyor. Osmangazi Köprüsü ilk aday
+- [ ] Bursa: Ulu Cami, Yeşil Türbe, Tophane saat kulesi elle
+- [ ] İznik: surlar ve Ayasofya elle
 - [ ] Bozcaada
-- [ ] Gelibolu
 - [ ] Assos / Behramkale
 
 ## Biga'yı güzelleştirme
@@ -25,6 +27,7 @@ Harita sahibinin iş listesi. Artan kota olduğunda "haydi Çanakkale'yi ekle" y
 - [ ] Merkezdeki kat sayıları: OpenStreetMap'te yalnız birkaç binada yazılı, kalanı tahmin. Bilen biri OSM'ye girerse `--rebuild` ile harita da düzelir.
 
 ## Altyapı
+- Büyük bölge eklemek: Geofabrik'ten ülke dosyasını indir, `tools/extract.mjs` ile bölgeyi kes, `tools/add.mjs --map` ile hücreleri üret. Türkiye dosyası `.cache/osm/` içinde (26.12.2026).
 - [x] Katkılar onaysız yayınlanıyor, sahibine GitHub bildirimi gidiyor. Bildirimdeki yoruma `/kaldir` ya da `/engelle` yazmak yeter.
 - Yayını durdurmak: depo ayarlarında `AUTO_PUBLISH` değişkenini `off` yap.
 - Not: depoda 60 gün hiç hareket olmazsa GitHub zamanlı denetimi kapatır; katkılar bekler. Actions sayfasından "Cell lock" yeniden açılır.

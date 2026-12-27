@@ -74,6 +74,20 @@ export class Builder {
     }
     if (shape === 'cylinder') this.flat(Array.from({ length: n }, (_, j) => { const v = q((j / n) * 2 * Math.PI, 1, 0); return [v[0], v[2]]; }).flat(), y + h, col);
   }
+  // A raised road: a sloping slab through the points [x, y, z] (y = road surface), w metres wide, with lane marks and parapets
+  deck(pts, w) {
+    const n = pts.length, top = rgb('#77766f'), side = rgb('#d3d4d1'), mark = rgb('#e9e6da'), rail = rgb('#e6e6e2'), sec = pts.map((p, i) => {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1, nx = -(b[2] - a[2]) / l, nz = (b[0] - a[0]) / l; return (o, y) => [p[0] + nx * o, p[1] + y, p[2] + nz * o];
+    });
+    const quad = (a, b, c, d, col, nx, ny, nz) => { const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2], s = (uy * vz - uz * vy) * nx + (uz * vx - ux * vz) * ny + (ux * vy - uy * vx) * nz; if (s >= 0) { this.tri(a, b, c, col); this.tri(a, c, d, col); } else { this.tri(a, c, b, col); this.tri(a, d, c, col); } };
+    for (let i = 0; i + 1 < n; i++) {
+      const A = sec[i], B = sec[i + 1], h = w / 2, o = A(1, 0), q = A(0, 0), nx = o[0] - q[0], nz = o[2] - q[2], T = 2.6, face = (a, ya, b, yb, col, x, y, z) => quad(A(a, ya), B(a, ya), B(b, yb), A(b, yb), col, x, y, z);
+      face(-h, 0, h, 0, top, 0, 1, 0); face(-h * 0.8, -T, h * 0.8, -T, side, 0, -1, 0);
+      for (const s of [-1, 1]) { face(s * h, 1, s * h * 0.8, -T, side, nx * s, -0.2, nz * s); face(s * (h - 0.3), 0, s * (h - 0.3), 1, rail, -nx * s, 0, -nz * s); face(s * (h - 0.3), 1, s * h, 1, rail, 0, 1, 0); face(s * (h - 0.9) - 0.09, 0.07, s * (h - 0.9) + 0.09, 0.07, mark, 0, 1, 0); }
+      const L = Math.hypot(...pts[i + 1].map((v, k) => v - pts[i][k])), at = (o, t) => { const a = A(o, 0.07), b = B(o, 0.07); return a.map((v, k) => v + (b[k] - v) * t); };
+      for (let s = 0; s + 4 <= L; s += 12) for (const l of [-1, 1]) { const x = (l * (h - 0.9)) / 3; quad(at(x - 0.09, s / L), at(x - 0.09, (s + 4) / L), at(x + 0.09, (s + 4) / L), at(x + 0.09, s / L), mark, 0, 1, 0); }
+    }
+  }
   geometry() {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.p), 3));

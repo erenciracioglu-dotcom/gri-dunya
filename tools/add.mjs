@@ -3,6 +3,7 @@
 // Options: --max 12 (cells), --radius 3 (cells each way), --floors 5 (tallest guessed
 // building), --palette anadolu|ege|beyaz|tas|tugla, --at lat,lon, --cells x-y,x-y
 //          --box x0-y0-x1-y1 (read data for this whole block, so neighbouring runs share one download)
+//          --map file.json (with --cells or alone: {"x-y": ["Place", floors]}, for many places in one run)
 //          --osm-only (skip Overture), --rebuild (map owner only: overwrite own cells)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,8 +18,9 @@ const opt = (k, d) => { const i = args.indexOf('--' + k); return i < 0 ? d : arg
 const flag = k => args.includes('--' + k);
 const query = args[0] && !args[0].startsWith('--') ? args[0] : null;
 const by = opt('by');
-const name = opt('name', query?.split(',')[0]);
-if ((!query && !opt('at') && !opt('cells')) || !by || !name) {
+const map = opt('map') && JSON.parse(fs.readFileSync(opt('map'), 'utf8'));
+const name = map ? 'Region' : opt('name', query?.split(',')[0]);
+if ((!query && !opt('at') && !opt('cells') && !map) || !by || !name) {
   console.error('Usage: node tools/add.mjs "Place, Region" --name Place --by yourNick');
   process.exit(1);
 }
@@ -37,8 +39,8 @@ const has = (x, y) => fs.existsSync(path.join(ROOT, 'cells', `${x}-${y}`));
 
 // 1. Which cells?
 let lat, lon, cells;
-if (opt('cells')) {
-  cells = opt('cells').split(',').map(c => c.split('-').map(Number));
+if (opt('cells') || map) {
+  cells = (opt('cells')?.split(',') || Object.keys(map)).map(c => c.split('-').map(Number));
   lat = y2lat(cells[0][1] + 0.5); lon = x2lon(cells[0][0] + 0.5);
 } else {
   if (opt('at')) [lat, lon] = opt('at').split(',').map(Number);
@@ -68,9 +70,15 @@ log(`Reading OpenStreetMap for ${cells.length} candidate cells...`);
 const osm = await cached('osm-' + key, async () => {
   const b = `${box.s},${box.w},${box.n},${box.e}`;
   const q = `[out:json][timeout:300][maxsize:1073741824];(way[building](${b});relation[building](${b});way[highway](${b});way[railway~"^(rail|tram|light_rail)$"](${b});way[waterway](${b});way[landuse](${b});way[leisure](${b});way[natural~"^(wood|scrub|beach|sand|grassland)$"](${b});way[amenity](${b});way["place"="square"](${b});node[natural=tree](${b});node[amenity=place_of_worship](${b}););out tags geom;`;
-  const r = await get('https://overpass-api.de/api/interpreter', { method: 'POST', body: new URLSearchParams({ data: q }) });
-  const j = await r.json();
-  if (j.remark) throw new Error('Overpass: ' + j.remark);
+  const hosts = ['https://overpass-api.de', 'https://overpass.kumi.systems', 'https://overpass.private.coffee']; let j; // public servers, one after the other when one is busy
+  const first = +(process.env.OVERPASS || 0);
+  for (let i = 0; !j; i++) {
+    const h = hosts[(i + first) % hosts.length];
+    try {
+      const r = await fetch(h + '/api/interpreter', { method: 'POST', body: new URLSearchParams({ data: q }), headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(200000) });
+      if (!r.ok) throw new Error(r.status); const v = await r.json(); if (v.remark) throw new Error(v.remark); j = v;
+    } catch (e) { if (i > 7) throw new Error('No OpenStreetMap server answered: ' + e.message); console.log(`  ${h.slice(8)} did not answer (${e.message}), trying the next one...`); await new Promise(z => setTimeout(z, 4000 * (i + 1))); }
+  }
   return { date: j.osm3s?.timestamp_osm_base, elements: j.elements };
 });
 let release = null, over = [];
@@ -151,7 +159,7 @@ const kept = list.filter(b => {
 
 // 4. Choose cells: built-up ones connected to the centre
 const count = {}; for (const b of kept) count[b.x + '-' + b.y] = (count[b.x + '-' + b.y] || 0) + 1;
-if (!opt('cells')) {
+if (!opt('cells') && !map) {
   const min = +opt('min', 60), max = +opt('max', 12), want = new Set(cells.map(c => c.join('-')));
   let start = [Math.floor(lon2x(lon)), Math.floor(lat2y(lat))];
   const pick = [], queue = [start], done = new Set([start.join('-')]);
@@ -176,7 +184,7 @@ if (!cells.length) { log('Nothing new to add here.'); process.exit(0); }
 const cover = new Map(), C = 100 * m2u;
 for (const b of kept) { const k = Math.floor(b.c[0] / C) + ',' + Math.floor(b.c[1] / C); cover.set(k, (cover.get(k) || 0) + b.a); }
 const density = ([x, y]) => { let s = 0; const i = Math.floor(x / C), j = Math.floor(y / C); for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) s += cover.get(i + a + ',' + (j + b)) || 0; return s / 90000; };
-const maxF = +opt('floors', 5), pal = PALETTES[opt('palette', 'anadolu')] || PALETTES.anadolu;
+let maxF = +opt('floors', 5), pal = PALETTES[opt('palette', 'anadolu')] || PALETTES.anadolu;
 const num = v => { const n = parseFloat(v); return isFinite(n) && n > 0 && n < 900 ? n : null; };
 const hex = v => (/^#[0-9a-f]{6}$/i.test(v || '') ? v.toLowerCase() : null);
 const finish = b => {
@@ -276,12 +284,16 @@ for (const e of osm.elements) if (e.type === 'way' && e.geometry && !e.tags?.bui
   for (let i = 0; i < e.line.length; i += 2) { a = Math.min(a, e.line[i]); c = Math.max(c, e.line[i]); b = Math.min(b, e.line[i + 1]); d = Math.max(d, e.line[i + 1]); } e.bb = [a, b, c, d];
 }
 const today = new Date().toISOString().slice(0, 10);
+const tiles = new Map(), water = (x, y) => { const k = x + '-' + y; if (!tiles.has(k)) tiles.set(k, get(ofm.replace('{z}/{x}/{y}', `14/${x}/${y}`)).then(r => r.arrayBuffer())); return tiles.get(k); };
 const todo = new Map(); let total = 0, wrong = 0;
-for (const [x, y] of cells) {
-  const X = x * U, Y = y * U, names = [], b = [], r = [], a = [], l = [], t = [];
+for (const [ci, [x, y]] of cells.entries()) {
+  for (const c of cells.slice(ci, ci + 8)) water(...c).catch(() => {}); // a few ahead
+  if (map) maxF = map[x + '-' + y][1];
+  const X = x * U, Y = y * U, known = new Map(), names = [], b = [], r = [], a = [], l = [], t = [];
   for (const o of kept) if (o.x === x && o.y === y) {
     const f = finish(o); let ni = -1;
-    if (f.name) { ni = names.length; names.push(f.name.slice(0, 80)); todo.set(f.name, [o.id, y2lat(o.c[1] / U).toFixed(6), x2lon(o.c[0] / U).toFixed(6)]); }
+    if (f.name) { const nm = f.name.slice(0, 80); if (known.has(nm)) ni = known.get(nm); else if (/[a-zçğıöşü]{3}/i.test(nm)) { ni = names.length; names.push(nm); known.set(nm, ni); } // same name once; house numbers are no names
+      todo.set(f.name, [o.id, y2lat(o.c[1] / U).toFixed(6), x2lon(o.c[0] / U).toFixed(6)]); }
     b.push([o.id || 0, f.h, f.hb, f.kind, f.roof, f.wall, f.rc, ni, o.r.map((v, i) => v - (i % 2 ? Y : X))]);
   }
   for (const e of osm.elements) {
@@ -296,12 +308,12 @@ for (const [x, y] of cells) {
     if (k >= 0 && line.length >= 8) { const q = clip(geomRing(e.geometry).map((v, i) => v - (i % 2 ? Y : X))); if (q) a.push([k, q]); }
   }
   // Sea, lakes and river surfaces: already clipped to this very cell in OpenFreeMap's tile
-  const vt = new VectorTile(new PbfReader(new Uint8Array(await (await get(ofm.replace('{z}/{x}/{y}', `14/${x}/${y}`))).arrayBuffer())));
+  const vt = new VectorTile(new PbfReader(new Uint8Array(await water(x, y))));
   const wl = vt.layers.water;
   if (wl) for (let i = 0; i < wl.length; i++) { const f = wl.feature(i); if (f.properties.brunnel === 'tunnel') continue; a.push([7, ...f.loadGeometry().map(q => q.flatMap(p => [Math.round((p.x * U) / wl.extent), Math.round((p.y * U) / wl.extent)])).filter(q => q.length >= 6)]); }
   a.sort((p, q) => order.indexOf(p[0]) - order.indexOf(q[0]));
   for (let i = b.length - 1; i >= 0; i--) if (!b[i][0] && inWater(b[i], l, a)) { b.splice(i, 1); wrong++; }
-  const cell = { v: 1, x, y, place: name, by, added: today, sources: [
+  const cell = { v: 1, x, y, place: map ? map[x + '-' + y][0] : name, by, added: today, sources: [
     { name: 'OpenStreetMap contributors', license: 'ODbL-1.0', url: 'https://www.openstreetmap.org/copyright', date: (osm.date || today).slice(0, 10) },
     ...(release ? [{ name: 'Overture Maps Foundation (OpenStreetMap, Microsoft, Google Open Buildings, Esri)', license: 'ODbL-1.0', url: 'https://docs.overturemaps.org/attribution/', date: release.slice(0, 10) }] : [])
   ], names, b, r, a, l, t };
