@@ -30,7 +30,8 @@ for (const id of fs.existsSync(CELLS) ? fs.readdirSync(CELLS).sort() : []) {
 if (problems.length) { console.error(problems.slice(0, 40).join('\n')); process.exit(1); }
 // A place opens at its most built-up 3x3 cells: the plain average of a town and its long roads would land in a field.
 const centre = at => { let best = [0]; for (const [x, y] of at) { let w = 0, sx = 0, sy = 0; for (const [a, b, n] of at) if (Math.abs(a - x) < 2 && Math.abs(b - y) < 2) { w += n; sx += (a + 0.5) * n; sy += (b + 0.5) * n; } if (w > best[0]) best = [w, sx / w, sy / w]; } return { lat: +y2lat(best[2]).toFixed(5), lon: +x2lon(best[1]).toFixed(5) }; };
-const index = { cells, places: [...places.values()].map(({ at, ...p }) => ({ ...p, ...centre(at) })).sort((a, b) => (a.added < b.added ? 1 : -1)) };
+const openAt = JSON.parse(fs.readFileSync('open-at.json', 'utf8')); // the owner's hand-picked opening points
+const index = { cells, places: [...places.values()].map(({ at, ...p }) => { const o = openAt[p.name + '|' + p.by.join()]; return { ...p, ...(o ? { lat: o[0], lon: o[1] } : centre(at)) }; }).sort((a, b) => (a.added < b.added ? 1 : -1)) };
 
 fs.rmSync(DIST, { recursive: true, force: true }); fs.mkdirSync(DIST, { recursive: true });
 await build({ entryPoints: [path.join(ROOT, 'src/main.js')], outfile: path.join(DIST, 'app.js'), bundle: true, minify: true, format: 'esm', target: 'es2022', logLevel: 'warning' });
