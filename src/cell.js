@@ -5,6 +5,7 @@ import { PbfReader } from 'pbf';
 import { U, WALLS, ROOFS, ringArea, hash } from './geo.js';
 import { heightGrid } from './terrain.js';
 import { Builder, box2, rgb } from './shapes.js';
+import { streets, roadMesh } from './streets.js';
 
 export const night = { value: 0 };
 export const buildingMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0 });
@@ -117,6 +118,7 @@ export async function makeCell(x, y, info, cm) {
   const ground = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex(cell.grey ? 1024 : 2048), roughness: 1 }));
   ground.receiveShadow = true; group.add(ground);
   const H = (px, pz) => land.height(px / cm, pz / cm);
+  const way = streets(cell, cm, k, H);
   // Buildings
   const B = new Builder(), gone = new Set((details?.models || []).flatMap(m => m.replaces || []));
   const angle = o => (-Math.atan2(o.dz, o.dx) * 180) / Math.PI;
@@ -124,6 +126,7 @@ export async function makeCell(x, y, info, cm) {
     if (b[0] && gone.has(b[0])) return;
     let r = b[8].map(v => v * k);
     if (ringArea(r) < 0) { const o = []; for (let i = r.length - 2; i >= 0; i -= 2) o.push(r[i], r[i + 1]); r = o; }
+    if (b[3] !== 5) way.solid(r);
     let lo = 1e9; for (let i = 0; i < r.length; i += 2) lo = Math.min(lo, H(r[i], r[i + 1]));
     const h = b[1] / 10, top = lo + h, seed = hash(b[0] || r[0]), start = B.tris;
     if (cell.grey) { B.walls(r, lo - 3, top, lo, GW, seed, false); B.flat(r, top, GR); return; }
@@ -167,9 +170,13 @@ export async function makeCell(x, y, info, cm) {
     }
     t.castShadow = t.receiveShadow = true; group.add(t);
   }
-  let sharp = false;
+  let sharp = false, surf;
   return {
-    x, y, group, info, cell, H, mesh, details, ground,
+    x, y, group, info, cell, H, mesh, details, ground, streets: way,
+    surface(on) { // crisp road surfaces, made the first time someone comes close
+      if (on && surf === undefined) { surf = roadMesh(cell, cm, k, H); if (surf) group.add(surf); return true; }
+      if (surf && surf.visible !== on) { surf.visible = on; return true; } return false;
+    },
     sharpen(on) {
       if (on === sharp || cell.grey) return false; sharp = on;
       const old = ground.material.map; ground.material.map = tex(on ? 4096 : 2048); old.dispose(); return true;

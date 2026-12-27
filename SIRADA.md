@@ -17,6 +17,8 @@ Harita sahibinin iş listesi. Artan kota olduğunda "haydi Çanakkale'yi ekle" y
 ## Biga'yı güzelleştirme
 - [ ] Ulu Camii, Çarşı Camii, Kurşunlu Cami: açık lisanslı fotoğraf bulunursa gerçek biçimleriyle
 - [ ] İlyas Bayram Stadyumu tribünleri
+- [x] Dere üstünde olmayan binalar (uydudan otomatik çıkarılan hatalı kayıtlar): betik artık ayıklıyor
+- [ ] Dere kıyısında kalan başka hatalı bina varsa Eren'in göstereceği yerlerden düzelt
 - [ ] Biga Çayı üstündeki köprüler
 - [ ] Merkezdeki kat sayıları: OpenStreetMap'te yalnız birkaç binada yazılı, kalanı tahmin. Bilen biri OSM'ye girerse `--rebuild` ile harita da düzelir.
 

@@ -249,10 +249,20 @@ const roadKind = t => {
   if (/^(footway|path|cycleway|track)$/.test(h)) return [2, h === 'track' ? 28 : 18];
   return null;
 };
+// Machine-detected buildings (no OpenStreetMap record) that stand in a river, a lake or the sea, or within 6 m of
+// a river's edge, are detection errors: bridges, gravel banks, boats. Mapped buildings are never dropped.
+const inWater = (b, l, a) => {
+  const r = b[8], m = 6 * m2u, rivers = l.filter(q => q[0] >= 80), wet = a.filter(q => q[0] === 7);
+  const pts = [ringCenter(r)]; for (let i = 0; i < r.length; i += 2) pts.push([r[i], r[i + 1]]);
+  return pts.some(([x, y]) => wet.some(w => w.slice(1).filter(q => inside(q, x, y)).length % 2) || rivers.some(([w, q]) => {
+    for (let i = 0; i + 3 < q.length; i += 2) { const dx = q[i + 2] - q[i], dy = q[i + 3] - q[i + 1], t = Math.max(0, Math.min(1, ((x - q[i]) * dx + (y - q[i + 1]) * dy) / (dx * dx + dy * dy || 1))); if (Math.hypot(x - q[i] - dx * t, y - q[i + 1] - dy * t) < (w / 20) * m2u + m) return true; }
+    return false;
+  }));
+};
 const order = [6, 5, 2, 1, 3, 9, 0, 4, 10, 8, 7];
 const ofm = (await (await get('https://tiles.openfreemap.org/planet')).json()).tiles[0];
 const today = new Date().toISOString().slice(0, 10);
-const todo = new Map(); let total = 0;
+const todo = new Map(); let total = 0, wrong = 0;
 for (const [x, y] of cells) {
   const X = x * U, Y = y * U, names = [], b = [], r = [], a = [], l = [], t = [];
   for (const o of kept) if (o.x === x && o.y === y) {
@@ -275,6 +285,7 @@ for (const [x, y] of cells) {
   const wl = vt.layers.water;
   if (wl) for (let i = 0; i < wl.length; i++) { const f = wl.feature(i); if (f.properties.brunnel === 'tunnel') continue; a.push([7, ...f.loadGeometry().map(q => q.flatMap(p => [Math.round((p.x * U) / wl.extent), Math.round((p.y * U) / wl.extent)])).filter(q => q.length >= 6)]); }
   a.sort((p, q) => order.indexOf(p[0]) - order.indexOf(q[0]));
+  for (let i = b.length - 1; i >= 0; i--) if (!b[i][0] && inWater(b[i], l, a)) { b.splice(i, 1); wrong++; }
   const cell = { v: 1, x, y, place: name, by, added: today, sources: [
     { name: 'OpenStreetMap contributors', license: 'ODbL-1.0', url: 'https://www.openstreetmap.org/copyright', date: (osm.date || today).slice(0, 10) },
     ...(release ? [{ name: 'Overture Maps Foundation (OpenStreetMap, Microsoft, Google Open Buildings, Esri)', license: 'ODbL-1.0', url: 'https://docs.overturemaps.org/attribution/', date: release.slice(0, 10) }] : [])
@@ -285,5 +296,5 @@ for (const [x, y] of cells) {
   const s = JSON.stringify(cell); fs.writeFileSync(path.join(dir, 'cell.json'), s); total += b.length;
   log(`  ${x}-${y}: ${b.length} buildings, ${r.length} roads, ${t.length / 2} trees, ${(s.length / 1024).toFixed(0)} KB`);
 }
-log(`\n${name}: ${cells.length} cells, ${total} buildings.`);
+log(`\n${name}: ${cells.length} cells, ${total} buildings. ${wrong} false detections in water removed.`);
 if (todo.size) { log('\nNamed buildings worth modelling by hand (details.json, see AGENTS.md):'); for (const [n, d] of [...todo].slice(0, 60)) log(`  ${n}  [${d[0]}]  ${d[1]},${d[2]}`); }

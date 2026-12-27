@@ -44,6 +44,15 @@ summary::-webkit-details-marker { display: none; }
 #card h2 { font-size: 17px; }
 #tools { position: fixed; right: 14px; bottom: 44px; display: flex; gap: 8px; align-items: center; }
 #load { background: var(--paper); padding: 4px 9px; border-radius: 3px; font-size: 13px; color: var(--mute); }
+#modes { display: flex; }
+#modes button { border-radius: 0; margin-left: -1px; }
+#modes button:first-child { border-radius: 3px 0 0 3px; margin: 0; }
+#modes button:last-child { border-radius: 0 3px 3px 0; }
+#speed { background: var(--ink); color: var(--paper); border-radius: 3px; padding: 5px 13px 6px; font-size: 13px; }
+#speed b { font-size: 21px; font-weight: 700; font-variant-numeric: tabular-nums; display: inline-block; min-width: 2ch; text-align: right; }
+#stick { display: none; position: fixed; left: 20px; bottom: 112px; width: 124px; height: 124px; border-radius: 50%; background: #f4f4f1a6; border: 1px solid var(--line); touch-action: none; place-items: center; }
+#stick i { width: 52px; height: 52px; border-radius: 50%; background: var(--ink); opacity: .75; }
+@media (pointer: coarse) { body[data-mode=city]:is([data-move=fly], [data-move=walk], [data-move=car]) :is(#stick) { display: grid; } body:is([data-move=fly], [data-move=walk], [data-move=car]) #plate { display: none; } }
 footer { position: fixed; inset: auto 0 0; padding: 7px 14px; display: flex; justify-content: space-between; gap: 16px; font-size: 12px; color: #3d3e3d; background: #f4f4f1d9; }
 footer span { white-space: nowrap; }
 dialog { border: 1px solid var(--ink); border-radius: 4px; background: var(--paper); color: inherit; padding: 24px; width: min(560px, calc(100vw - 28px)); }
@@ -61,5 +70,5 @@ body[data-mode=city] #intro { display: none; }
   header { flex-wrap: wrap; } #find { width: auto; flex: 1 1 calc(100% - 60px); } body[data-mode=globe] #find { flex-basis: 100%; } #intro { top: 124px !important; }
   .gap { display: none; }
   footer { white-space: normal; } footer span { white-space: normal; }
-  #plate { bottom: 100px; } #card { bottom: 230px; left: 14px; right: 14px; max-width: none; } #tools { bottom: 52px; }
+  #plate { bottom: 100px; } #card { bottom: 230px; left: 14px; right: 14px; max-width: none; } #tools { bottom: 52px; left: 14px; justify-content: flex-end; flex-wrap: wrap; } #tools button { padding: 8px 10px; }
 }

@@ -3,6 +3,7 @@ import { MapControls } from 'three/addons/controls/MapControls.js';
 import { lon2x, lat2y, x2lon, y2lat, cellMeters, U } from './geo.js';
 import { heightGrid } from './terrain.js';
 import { makeCell, night } from './cell.js';
+import { makeCar } from './car.js';
 import { T, lang, setLang } from './text.js';
 
 const REPO = 'https://github.com/erenciracioglu-dotcom/gri-dunya';
@@ -52,7 +53,7 @@ const hemi = new THREE.HemisphereLight('#e8f0f5', '#b7ad98', 1.5), sun = new THR
 sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6; scene.add(hemi, sun, sun.target);
 const sunDir = new THREE.Vector3();
 const controls = new MapControls(camera, renderer.domElement);
-Object.assign(controls, { enableDamping: true, dampingFactor: 0.09, maxPolarAngle: 1.52, minDistance: 12, maxDistance: 9000, zoomToCursor: true, enabled: false });
+Object.assign(controls, { enableDamping: true, dampingFactor: 0.09, maxPolarAngle: 1.52, minDistance: 12, maxDistance: 9000, zoomToCursor: true, enabled: false, mouseButtons: { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN } });
 controls.addEventListener('change', touch);
 
 let O = null; // origin: { x, y (cells), cm, far }
@@ -104,6 +105,8 @@ function stream() {
     }).catch(e => { busy.delete(k); failed.set(k, (failed.get(k) || 0) + 1); console.warn(k, e.message); });
   }
   $('load').hidden = !busy.size;
+  const low = move === 'walk' || move === 'car' || camera.position.y - ground(camera.position.x, camera.position.z) < 260;
+  for (const c of live.values()) if (c.surface(low && Math.hypot(c.x + 0.5 - cx, c.y + 0.5 - cy) < 1.3)) touch();
   for (const c of live.values()) if (c.sharpen(alt < 1100 && Math.floor(cx) === c.x && Math.floor(cy) === c.y)) touch();
   plate(cx, cy);
 }
@@ -125,39 +128,84 @@ function setDusk(v) {
 }
 setDusk(false);
 
-/* ---------- Moving around ---------- */
-const keys = new Set();
-addEventListener('keydown', e => { if (/INPUT|TEXTAREA/.test(e.target.tagName) || e.ctrlKey || e.metaKey) return; keys.add(e.code); if (e.code === 'Escape') { $('card').hidden = true; if (walk) setWalk(false); } });
+let flight = null;
+/* ---------- Moving around: map, flight, walking, driving ---------- */
+const keys = new Set(), MOVES = ['map', 'fly', 'walk', 'car'], stick = { x: 0, y: 0 };
+addEventListener('keydown', e => {
+  if (/INPUT|TEXTAREA/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey || $('join').open) return;
+  if (mode === 'city' && (e.code === 'Space' || e.code.startsWith('Arrow'))) e.preventDefault();
+  if (!e.repeat && mode === 'city') {
+    if (/^Digit[1-4]$/.test(e.code)) setMove(MOVES[e.code[5] - 1]);
+    if (e.code === 'Escape') { $('card').hidden = true; setMove('map'); }
+    if (move === 'car' && e.code === 'KeyR') spawn(P.x, P.z);
+    if (move === 'car' && e.code === 'KeyV') { inside = !inside; wake(); }
+  }
+  keys.add(e.code);
+});
 addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => keys.clear());
-let walk = false, yaw = 0, pitch = 0;
-function setWalk(v) {
-  if (v === walk) return; walk = v; controls.enabled = !v; $('walk').setAttribute('aria-pressed', v); $('hint').textContent = v ? T.hintWalk : T.hintFly;
-  if (v) { const d = controls.target.clone().sub(camera.position); yaw = Math.atan2(-d.x, -d.z); pitch = 0; camera.position.set(controls.target.x, 0, controls.target.z); camera.near = 0.3; }
-  else { const t = camera.position.clone(); t.y = ground(t.x, t.z); controls.target.copy(t); camera.position.set(t.x + Math.sin(yaw) * 160, t.y + 130, t.z + Math.cos(yaw) * 160); camera.near = 1; controls.update(); }
-  camera.fov = v ? 68 : 50; camera.updateProjectionMatrix(); touch();
+const cellAt = (x, z) => live.get(Math.floor(x / O.cm + O.x) + '-' + Math.floor(z / O.cm + O.y));
+const local = (c, x, z) => [x - (c.x - O.x) * O.cm, z - (c.y - O.y) * O.cm];
+const roadAt = (x, z) => { const c = cellAt(x, z); return c ? c.streets.road(...local(c, x, z)) : null; };
+const pushAt = (x, z, r) => { const c = cellAt(x, z); return c ? c.streets.push(...local(c, x, z), r) : null; };
+
+let move = 'map', yaw = 0, pitch = 0, awake = 0, inside = false, flySpeed = 1, carDist = 7.8;
+const P = new THREE.Vector3(), vel = new THREE.Vector3(), car = makeCar(), ride = { v: 0, steer: 0, yaw: 0, cam: 0, lx: 0, ly: 0, y: 0 };
+car.group.visible = false; scene.add(car.group);
+const beam = new THREE.SpotLight('#ffe9c4', 0, 70, 0.62, 0.7, 1.1); beam.position.set(0, 0.75, -1.9); beam.target.position.set(0, 0, -16); car.group.add(beam, beam.target);
+const wake = () => { awake = performance.now(); touch(); };
+const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+
+// Put the car on the nearest road, pointing along it
+function spawn(x, z) {
+  let best = null;
+  for (const c of live.values()) { const [lx, lz] = local(c, x, z); if (Math.abs(lx - O.cm / 2) > O.cm * 1.5 || Math.abs(lz - O.cm / 2) > O.cm * 1.5) continue; const r = c.streets.road(lx, lz, true); if (r && (!best || r.d < best.d)) best = { ...r, x: r.x + x - lx, z: r.z + z - lz }; }
+  if (best) { x = best.x; z = best.z; let a = Math.atan2(-best.dx, -best.dz); if (Math.cos(a - yaw) < 0) a += Math.PI; ride.yaw = a; x += Math.cos(a) * Math.min(1.5, best.hw * 0.4); z -= Math.sin(a) * Math.min(1.5, best.hw * 0.4); } else ride.yaw = yaw;
+  P.set(x, ground(x, z), z); Object.assign(ride, { v: 0, steer: 0, cam: ride.yaw, lx: 0, ly: 0, y: P.y }); wake();
 }
+function setMove(m) {
+  if (mode !== 'city' || !O?.mesh) return;
+  if (m === move) return; const was = move, dir = camera.getWorldDirection(new THREE.Vector3()); move = m; flight = null; vel.set(0, 0, 0); $('card').hidden = true;
+  if (was === 'map' || was === 'fly') yaw = Math.atan2(-dir.x, -dir.z); if (was === 'car') yaw = ride.yaw;
+  controls.enabled = m === 'map'; car.group.visible = m === 'car'; $('speed').hidden = m !== 'car'; document.body.dataset.move = m;
+  const t = controls.target;
+  if (m === 'fly') { P.copy(camera.position); pitch = was === 'map' ? Math.asin(dir.y) : -0.25; if (was !== 'map') P.y += 25; }
+  if (m === 'walk') { P.set(t.x, 0, t.z); if (was === 'car') { P.x += Math.cos(yaw) * 2; P.z -= Math.sin(yaw) * 2; } for (let i = 0; i < 6; i++) { const q = pushAt(P.x, P.z, 0.45); if (!q) break; P.x += q[0]; P.z += q[1]; } pitch = 0; P.y = ground(P.x, P.z); }
+  if (m === 'car') spawn(t.x, t.z);
+  if (m === 'map') { t.y = ground(t.x, t.z); if (was !== 'fly') camera.position.set(t.x + Math.sin(yaw) * 160, t.y + 130, t.z + Math.cos(yaw) * 160); controls.update(); }
+  camera.near = m === 'map' || m === 'fly' ? 1 : 0.3; camera.fov = { map: 50, fly: 60, walk: 68, car: 60 }[m]; camera.updateProjectionMatrix();
+  for (const b of $('modes').children) b.setAttribute('aria-pressed', b.dataset.m === m); $('hint').textContent = T.hints[m]; shadow = true; stream(); wake();
+}
+for (const m of MOVES) { const b = el('button'); b.dataset.m = m; b.setAttribute('aria-pressed', m === 'map'); b.onclick = () => { b.blur(); setMove(m); }; $('modes').append(b); }
+
 let drag = null, moved = 0;
-const canvas = renderer.domElement;
-canvas.addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY]; moved = 0; if (mode === 'globe' || walk) canvas.setPointerCapture(e.pointerId); spin = false; });
+const canvas = renderer.domElement, look = () => mode === 'globe' || move !== 'map';
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY]; moved = 0; if (look()) canvas.setPointerCapture(e.pointerId); spin = false; });
 canvas.addEventListener('pointermove', e => {
   if (!drag) return; const dx = e.clientX - drag[0], dy = e.clientY - drag[1]; drag = [e.clientX, e.clientY]; moved += Math.abs(dx) + Math.abs(dy);
   if (mode === 'globe') { gyaw += dx * 0.0016 * (gdist - 1); gpitch = Math.max(-1.4, Math.min(1.4, gpitch + dy * 0.0016 * (gdist - 1))); touch(); }
-  else if (walk) { yaw += dx * 0.0035; pitch = Math.max(-1.2, Math.min(1.2, pitch + dy * 0.0035)); touch(); }
+  else if (move === 'car') { ride.lx -= dx * 0.005; ride.ly = Math.max(-0.2, Math.min(1.1, ride.ly + dy * 0.004)); wake(); }
+  else if (move !== 'map') { yaw += dx * 0.0035; pitch = Math.max(-1.45, Math.min(1.45, pitch + dy * 0.0035)); wake(); }
 });
-canvas.addEventListener('pointerup', e => { if (drag && moved < 6) click(e); drag = null; });
+canvas.addEventListener('pointerup', e => { if (drag && moved < 6 && e.button === 0) click(e); drag = null; });
 canvas.addEventListener('pointercancel', () => { drag = null; });
-canvas.addEventListener('wheel', e => { if (mode === 'globe') { e.preventDefault(); gdist = Math.max(1.6, Math.min(5.5, gdist * (1 + e.deltaY * 0.0007))); spin = false; touch(); } }, { passive: false });
+canvas.addEventListener('wheel', e => {
+  if (mode === 'globe') { e.preventDefault(); gdist = Math.max(1.6, Math.min(5.5, gdist * (1 + e.deltaY * 0.0007))); spin = false; touch(); }
+  else if (move === 'fly') { e.preventDefault(); flySpeed = Math.max(0.2, Math.min(6, flySpeed * (1 - e.deltaY * 0.001))); }
+  else if (move === 'car') { e.preventDefault(); carDist = Math.max(4.5, Math.min(18, carDist * (1 + e.deltaY * 0.0008))); wake(); }
+}, { passive: false });
+{ // Thumb stick for touch screens
+  const s = $('stick'), knob = s.firstElementChild; let id = null;
+  const set = e => { const r = s.getBoundingClientRect(), R = r.width / 2; let x = (e.clientX - r.left - R) / R, y = (e.clientY - r.top - R) / R; const l = Math.max(1, Math.hypot(x, y)); stick.x = x / l; stick.y = y / l; knob.style.transform = `translate(${stick.x * R * 0.6}px, ${stick.y * R * 0.6}px)`; };
+  s.addEventListener('pointerdown', e => { id = e.pointerId; s.setPointerCapture(id); set(e); }); s.addEventListener('pointermove', e => { if (e.pointerId === id) set(e); });
+  for (const n of ['pointerup', 'pointercancel']) s.addEventListener(n, () => { id = null; stick.x = stick.y = 0; knob.style.transform = ''; });
+}
+const on = (...c) => (c.some(k => keys.has(k)) ? 1 : 0);
 function steer(dt) {
-  const f = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0), s = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
-  const turn = (keys.has('KeyQ') ? 1 : 0) - (keys.has('KeyE') ? 1 : 0), fast = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 3 : 1;
-  if (walk) {
-    if (turn) yaw += turn * dt * 1.4;
-    const v = 5 * fast * dt; camera.position.x += (-Math.sin(yaw) * f + Math.cos(yaw) * s) * v; camera.position.z += (-Math.cos(yaw) * f - Math.sin(yaw) * s) * v;
-    camera.position.y = ground(camera.position.x, camera.position.z) + 1.7; camera.rotation.set(pitch, yaw, 0, 'YXZ');
-    controls.target.set(camera.position.x, camera.position.y, camera.position.z); if (f || s || turn) touch(); return;
-  }
+  const f = Math.max(-1, Math.min(1, on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown') - stick.y)), s = Math.max(-1, Math.min(1, on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft') + stick.x)), turn = on('KeyQ') - on('KeyE'), run = on('ShiftLeft', 'ShiftRight');
+  if (move === 'fly') return fly(dt, f, s, run); if (move === 'walk') return stroll(dt, f, s, turn, run); if (move === 'car') return drive(dt, f, s);
   if (f || s) {
-    const d = controls.target.clone().sub(camera.position), a = Math.hypot(d.x, d.z) || 1, v = Math.max(25, d.length() * 0.7) * fast * dt, m = new THREE.Vector3((d.x / a) * f - (d.z / a) * s, 0, (d.z / a) * f + (d.x / a) * s).multiplyScalar(v);
+    const d = controls.target.clone().sub(camera.position), a = Math.hypot(d.x, d.z) || 1, v = Math.max(25, d.length() * 0.7) * (run ? 3 : 1) * dt, m = new THREE.Vector3((d.x / a) * f - (d.z / a) * s, 0, (d.z / a) * f + (d.x / a) * s).multiplyScalar(v);
     camera.position.add(m); controls.target.add(m); touch();
   }
   if (turn) { const d = camera.position.clone().sub(controls.target).applyAxisAngle(new THREE.Vector3(0, 1, 0), turn * dt); camera.position.copy(controls.target).add(d); touch(); }
@@ -165,10 +213,44 @@ function steer(dt) {
   const gy = ground(controls.target.x, controls.target.z), dy = (gy - controls.target.y) * 0.15; if (Math.abs(dy) > 0.02) { controls.target.y += dy; camera.position.y += dy; touch(); }
   const min = ground(camera.position.x, camera.position.z) + 3; if (camera.position.y < min) { camera.position.y = min; touch(); }
 }
+function fly(dt, f, s, run) {
+  const cp = Math.cos(pitch), F = new THREE.Vector3(-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp), h = Math.max(4, P.y - ground(P.x, P.z)), up = on('KeyE', 'Space') - on('KeyQ', 'KeyC');
+  const want = F.clone().multiplyScalar(f).add(new THREE.Vector3(Math.cos(yaw) * s, up * 0.8, -Math.sin(yaw) * s)).multiplyScalar(Math.min(900, 14 + h * 0.55) * flySpeed * (run ? 3.5 : 1));
+  vel.lerp(want, 1 - Math.exp(-dt * 5)); P.addScaledVector(vel, dt); P.y = Math.max(ground(P.x, P.z) + 1.6, Math.min(12000, P.y));
+  if (vel.lengthSq() > 0.01) wake(); camera.position.copy(P); camera.rotation.set(pitch, yaw, 0, 'YXZ');
+  const ahead = Math.min(1500, h * (pitch < -0.1 ? Math.min(3, 1 / Math.tan(-pitch)) : 3)), tx = P.x - Math.sin(yaw) * ahead, tz = P.z - Math.cos(yaw) * ahead; controls.target.set(tx, ground(tx, tz), tz);
+}
+function stroll(dt, f, s, turn, run) {
+  if (turn) { yaw += turn * dt * 1.6; wake(); }
+  const l = Math.max(1, Math.hypot(f, s)), v = (run ? 9 : 3.2) / l; vel.lerp(new THREE.Vector3((-Math.sin(yaw) * f + Math.cos(yaw) * s) * v, 0, (-Math.cos(yaw) * f - Math.sin(yaw) * s) * v), 1 - Math.exp(-dt * 10));
+  P.x += vel.x * dt; P.z += vel.z * dt; const q = pushAt(P.x, P.z, 0.45); if (q) { P.x += q[0]; P.z += q[1]; }
+  if (vel.lengthSq() > 0.001) wake(); P.y += (ground(P.x, P.z) - P.y) * Math.min(1, dt * 12); camera.position.set(P.x, P.y + 1.8, P.z); camera.rotation.set(pitch, yaw, 0, 'YXZ'); controls.target.copy(P);
+}
+function drive(dt, f, s) {
+  const r = ride, road = roadAt(P.x, P.z), onRoad = road && road.d < road.hw + 1.2, top = onRoad ? 38 : 11, brake = on('Space');
+  if (f > 0) r.v += (r.v < 0 ? 14 : 7.5 * Math.max(0, 1 - r.v / top)) * f * dt; else if (f < 0) r.v = r.v > 0.4 ? r.v + 13 * f * dt : Math.max(-7, r.v + 4.5 * f * dt); else r.v -= Math.sign(r.v) * Math.min(Math.abs(r.v), (0.7 + Math.abs(r.v) * 0.22) * dt);
+  if (brake) r.v -= Math.sign(r.v) * Math.min(Math.abs(r.v), 17 * dt); if (r.v > top) r.v -= (r.v - top) * 1.8 * dt;
+  const lim = 0.62 / (1 + (Math.abs(r.v) / 9) ** 1.7); r.steer += (s * lim - r.steer) * Math.min(1, dt * 7);
+  r.yaw -= (r.v / 2.47) * Math.tan(r.steer) * dt; const fx = -Math.sin(r.yaw), fz = -Math.cos(r.yaw); P.x += fx * r.v * dt; P.z += fz * r.v * dt;
+  if (!road || road.d > road.hw) for (const o of [1.15, -1.15]) { // open data sometimes puts a building across a street, so the road itself is always free
+    const q = pushAt(P.x + fx * o, P.z + fz * o, 0.95); if (!q) continue; const l = Math.hypot(...q) || 1; P.x += q[0]; P.z += q[1]; r.v *= 1 - 0.85 * Math.abs((q[0] * fx + q[1] * fz) / l);
+  }
+  const lift = onRoad ? 0.13 : 0.02, G = (a, b) => ground(P.x + fx * a - fz * b, P.z + fz * a + fx * b), hf = G(1.25, 0), hb = G(-1.25, 0), hr = G(0, 0.8), hl = G(0, -0.8);
+  P.y = (hf + hb) / 2 + lift; r.y += (P.y - r.y) * Math.min(1, dt * 14); const g = car.group;
+  g.position.set(P.x, r.y, P.z); g.rotation.set(Math.atan2(hf - hb, 2.5), r.yaw, Math.atan2(hr - hl, 1.6)); car.body.rotation.z = r.steer * Math.min(1, Math.abs(r.v) / 12) * 0.09; car.body.rotation.x = (f < 0 && r.v > 1) || brake ? -0.012 * Math.min(1, r.v / 8) : 0.008 * Math.max(0, f);
+  for (const w of car.wheels) { w.roll.rotation.x -= (r.v * dt) / 0.32; if (w.front) w.turn.rotation.y = -r.steer; }
+  car.tail.emissiveIntensity = (f < 0 && r.v > 0.4) || brake ? 2.4 : dusk ? 0.8 : 0.15; car.lamp.emissiveIntensity = dusk ? 3 : 0.25; beam.intensity = dusk ? 140 : 0;
+  if (!drag && Math.abs(r.v) > 1.5) { const e = Math.exp(-dt * 1.6); r.lx *= e; r.ly *= e; }
+  r.cam += wrap(r.yaw - r.cam) * (1 - Math.exp(-dt * 4.5)); const cy = r.cam + r.lx; g.visible = !inside;
+  if (inside) { camera.position.set(P.x + fx * 0.1, r.y + 1.28, P.z + fz * 0.1); camera.rotation.set(g.rotation.x * 0.8 - r.ly * 0.5, r.yaw + r.lx, 0, 'YXZ'); }
+  else { const D = carDist + Math.abs(r.v) * 0.07, up = 0.34 + r.ly, x = P.x + Math.sin(cy) * Math.cos(up) * D, z = P.z + Math.cos(cy) * Math.cos(up) * D; camera.position.set(x, Math.max(r.y + 1 + Math.sin(up) * D, ground(x, z) + 0.7), z); camera.lookAt(P.x + fx * 1.5, r.y + 1.25, P.z + fz * 1.5); }
+  const fov = 60 + Math.min(14, Math.abs(r.v) * 0.4); if (Math.abs(fov - camera.fov) > 0.1) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  $('speed').firstElementChild.textContent = Math.round(Math.abs(r.v) * 3.6); controls.target.copy(P); if (Math.abs(r.v) > 0.02 || f || s || drag) wake();
+}
 
-let flight = null, token = 0;
+let token = 0;
 async function go(lat, lon, o = {}) {
-  const my = ++token; $('fade').classList.add('on'); $('card').hidden = true; if (walk) setWalk(false); await new Promise(r => setTimeout(r, mode === 'globe' ? 420 : 200));
+  const my = ++token; $('fade').classList.add('on'); $('card').hidden = true; setMove('map'); await new Promise(r => setTimeout(r, mode === 'globe' ? 420 : 200));
   if (!O || Math.hypot(lon2x(lon) - O.x, lat2y(lat) - O.y) > 8) { if (!(await setOrigin(lat, lon))) return; }
   if (my !== token) return;
   mode = 'city'; document.body.dataset.mode = 'city'; controls.enabled = true;
@@ -176,7 +258,7 @@ async function go(lat, lon, o = {}) {
   const end = new THREE.Vector3(Math.sin(a) * Math.cos(el2), Math.sin(el2), -Math.cos(a) * Math.cos(el2)).multiplyScalar(D).add(t), start = end.clone().sub(t).multiplyScalar(o.still ? 1 : 2.6).add(t); start.y += o.still ? 0 : D;
   controls.target.copy(t); camera.position.copy(start); controls.update(); flight = o.still ? null : { start, end, t0: performance.now() }; shadow = true; touch(); stream(); $('fade').classList.remove('on');
 }
-function home() { ++token; if (walk) setWalk(false); mode = 'globe'; document.body.dataset.mode = 'globe'; controls.enabled = false; $('card').hidden = true; history.replaceState(null, '', location.pathname + location.search); touch(); }
+function home() { ++token; setMove('map'); mode = 'globe'; document.body.dataset.mode = 'globe'; controls.enabled = false; $('card').hidden = true; history.replaceState(null, '', location.pathname + location.search); touch(); }
 
 /* ---------- Clicking ---------- */
 const ray = new THREE.Raycaster();
@@ -220,12 +302,12 @@ function contribute() {
 $('copy').onclick = async () => { await navigator.clipboard.writeText($('ask').textContent); $('copy').textContent = T.copied; setTimeout(() => ($('copy').textContent = T.copy), 1600); };
 function draw() {
   document.documentElement.lang = lang; for (const e of document.querySelectorAll('[data-t]')) e.textContent = T[e.dataset.t]; for (const e of document.querySelectorAll('[data-l]')) { e.setAttribute('aria-label', T[e.dataset.l]); e.title = T[e.dataset.l]; }
-  $('q').placeholder = T.search; $('hint').textContent = walk ? T.hintWalk : T.hintFly; $('count').textContent = T.count(nf(places.length), nf(Object.keys(index.cells).length), nf(places.reduce((s, p) => s + p.buildings, 0)));
+  $('q').placeholder = T.search; $('hint').textContent = T.hints[move]; for (const b of $('modes').children) b.textContent = T.moves[b.dataset.m]; $('count').textContent = T.count(nf(places.length), nf(Object.keys(index.cells).length), nf(places.reduce((s, p) => s + p.buildings, 0)));
   $('list').replaceChildren(...places.map(p => { const b = el('button'); b.append(el('strong', '', p.name), el('span', '', `${p.by.join(', ')} · ${nf(p.buildings)} ${T.buildings}`)); b.onclick = () => { $('list').parentElement.removeAttribute('open'); go(p.lat, p.lon); }; const li = el('li'); li.append(b); return li; }));
   $('lang').textContent = lang === 'tr' ? 'EN' : 'TR'; plateKey = '';
 }
 $('lang').onclick = () => { setLang(lang === 'tr' ? 'en' : 'tr'); draw(); stream(); };
-$('home').onclick = home; $('join2').onclick = contribute; $('walk').onclick = () => setWalk(!walk); $('dusk').onclick = () => { setDusk(!dusk); $('dusk').setAttribute('aria-pressed', dusk); };
+$('home').onclick = home; $('join2').onclick = contribute; $('dusk').onclick = () => { $('dusk').blur(); setDusk(!dusk); $('dusk').setAttribute('aria-pressed', dusk); };
 $('find').onsubmit = async e => {
   e.preventDefault(); const q = $('q').value.trim(); if (!q) return; const mine = places.find(p => p.name.toLocaleLowerCase('tr') === q.toLocaleLowerCase('tr')); $('q').blur();
   if (mine) return go(mine.lat, mine.lon);
@@ -240,7 +322,7 @@ draw();
 function size() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); for (const c of [camera, gcam]) { c.aspect = w / h; c.updateProjectionMatrix(); } touch(); }
 addEventListener('resize', size); size(); setInterval(stream, 400);
 setInterval(() => {
-  if (mode !== 'city' || walk || flight || !O) return; const d = camera.position.clone().sub(controls.target), r = d.length(), [lat, lon] = where(controls.target);
+  if (mode !== 'city' || move !== 'map' || flight || !O) return; const d = camera.position.clone().sub(controls.target), r = d.length(), [lat, lon] = where(controls.target);
   const h = `#${lat.toFixed(5)},${lon.toFixed(5)},${Math.round(r)},${Math.round(((Math.atan2(d.x, -d.z) * 180) / Math.PI + 360) % 360)},${Math.round((Math.asin(d.y / r) * 180) / Math.PI)}`; if (h !== location.hash) history.replaceState(null, '', h);
 }, 900);
 function fromHash() { const m = location.hash.slice(1).split(',').map(Number); if (m.length >= 2 && m.every(isFinite) && Math.abs(m[0]) < 84) { go(m[0], m[1], { dist: Math.min(9000, Math.max(15, m[2] || 1150)), dir: m[3] ?? 200, tilt: m[4] ?? 38, still: true }); return true; } }
@@ -255,7 +337,7 @@ renderer.setAnimationLoop(now => {
   }
   if (!O?.mesh) return;
   if (flight) { const k = Math.min(1, (now - flight.t0) / 2600), e = 1 - (1 - k) ** 3; camera.position.lerpVectors(flight.start, flight.end, e); dirty = true; if (k >= 1 || drag || keys.size) flight = null; }
-  steer(dt); if (!dirty) return; dirty = false; sky.position.copy(camera.position); light(); renderer.render(scene, camera);
+  steer(dt); if (now - awake < 900) dirty = true; if (!dirty) return; dirty = false; sky.position.copy(camera.position); light(); renderer.render(scene, camera);
 });
 // For the screenshot test
-window.__gd = { get ready() { return (mode === 'globe' && !location.hash) || (live.size > 8 && !busy.size); }, get info() { return { mode, cells: live.size, coloured: [...live.values()].filter(c => !c.cell.grey).length, failed: [...failed], calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, setWalk, setDusk, touch };
+window.__gd = { get ready() { return (mode === 'globe' && !location.hash) || (live.size > 8 && !busy.size); }, get info() { return { mode, cells: live.size, coloured: [...live.values()].filter(c => !c.cell.grey).length, failed: [...failed], calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, setMove, setDusk, touch, keys, P, ride, spawn, camera };

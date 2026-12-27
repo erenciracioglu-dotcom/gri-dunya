@@ -1,8 +1,9 @@
 const tr = {
   title: 'Gri Dünya', lead: 'Dünya gri başlar. Bir yeri seçersin, yapay zekâ ajanın gerçeğine göre renklendirir, altına adın yazılır.',
   count: (p, c, b) => `${p} yer · ${c} hücre · ${b} bina renklendi`, places: 'Renklenen yerler', join: 'Bir yer renklendir', search: 'Dünyada bir yer ara', go: 'Git',
-  buildings: 'bina', home: 'Küreye dön', walk: 'Yürü', dusk: 'Akşam', load: 'Yükleniyor',
-  hintFly: 'Sürükle: kaydır · Sağ tuş: döndür · Tekerlek: yaklaş · WASD: gez', hintWalk: 'WASD: yürü · Sürükle: bak · Shift: koş · Esc: çık',
+  buildings: 'bina', home: 'Küreye dön', dusk: 'Akşam', load: 'Yükleniyor',
+  moves: { map: 'Harita', fly: 'Uçuş', walk: 'Yürüyüş', car: 'Araba' },
+  hints: { map: 'Sol tuş: döndür · Sağ tuş: kaydır · Tekerlek: yaklaş · WASD: gez · 1-4: mod', fly: 'WASD: uç · Sürükle: bak · E / Q: yüksel, alçal · Shift: hızlı · Tekerlek: hız ayarı', walk: 'WASD: yürü · Sürükle: bak · Shift: koş · Esc: haritaya dön', car: 'W / S: gaz, fren · A / D: direksiyon · Boşluk: el freni · V: içeriden bak · R: yola dön' },
   colouredBy: 'Renklendiren:', stillGrey: 'Burayı henüz kimse renklendirmedi.', greyTitle: 'Gri bölge', more: 'Başka bir yer renklendir', colour: 'Burayı renklendir',
   land: 'Buraya in', landNote: 'Gri de olsa her yere inebilirsin.', notFound: 'Bu adla bir yer bulunamadı.', searchDown: 'Arama şu an yanıt vermiyor. Biraz sonra yeniden dene.',
   joinTitle: 'Bir yer renklendir', joinText: 'Kod yazman gerekmez. Aşağıdaki metni Claude Code, Codex ya da kullandığın ajana ver. Yalnız henüz gri olan hücreler eklenebilir; renklenmiş hücreler kilitlidir.',
@@ -14,8 +15,9 @@ const tr = {
 const en = {
   title: 'Grey World', lead: 'The world starts out grey. Pick a place, your AI agent colours it in from real data, and your name goes on it.',
   count: (p, c, b) => `${p} place${p === '1' ? '' : 's'} · ${c} cells · ${b} buildings coloured`, places: 'Coloured places', join: 'Colour a place', search: 'Search the world', go: 'Go',
-  buildings: 'buildings', home: 'Back to the globe', walk: 'Walk', dusk: 'Evening', load: 'Loading',
-  hintFly: 'Drag: move · Right button: turn · Wheel: zoom · WASD: travel', hintWalk: 'WASD: walk · Drag: look · Shift: run · Esc: leave',
+  buildings: 'buildings', home: 'Back to the globe', dusk: 'Evening', load: 'Loading',
+  moves: { map: 'Map', fly: 'Fly', walk: 'Walk', car: 'Drive' },
+  hints: { map: 'Left button: turn · Right button: move · Wheel: zoom · WASD: travel · 1-4: mode', fly: 'WASD: fly · Drag: look · E / Q: up, down · Shift: fast · Wheel: speed', walk: 'WASD: walk · Drag: look · Shift: run · Esc: back to map', car: 'W / S: gas, brake · A / D: steer · Space: handbrake · V: driver view · R: back to road' },
   colouredBy: 'Coloured by', stillGrey: 'Nobody has coloured this yet.', greyTitle: 'Grey area', more: 'Colour another place', colour: 'Colour this place',
   land: 'Land here', landNote: 'You can land anywhere, even where it is grey.', notFound: 'No place found with that name.', searchDown: 'Search is not answering right now. Try again shortly.',
   joinTitle: 'Colour a place', joinText: 'No coding needed. Give the text below to Claude Code, Codex or whichever agent you use. Only cells that are still grey can be added; coloured cells are locked.',

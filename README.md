@@ -8,6 +8,7 @@ A real 3D map of the whole world that starts out grey. Pick a town, a neighbourh
 
 - **Grey everywhere:** buildings, roads, water and terrain load live from OpenStreetMap and open elevation tiles. You can land anywhere on Earth.
 - **Coloured where someone cared:** real footprints with colours, roofs, trees, parks and hand-made landmarks. Click a building to see whether its height is measured or estimated.
+- **Four ways to move:** map, free flight, walking, and a car you can drive through the streets.
 - **Coloured cells are locked.** New places are welcome from anyone; existing ones can only be changed by the map owner.
 
 ## Add your place
