@@ -14,6 +14,7 @@ Harita sahibinin iş listesi. Artan kota olduğunda "haydi Çanakkale'yi ekle" y
 - [x] Köprünün üstünden arabayla geçiş
 - [x] Cephe ve çatı süsleri (vitrin, balkon, klima, kiremit, güneş enerjisi, çanak)
 - [x] Ormanlara, çalılıklara, zeytinlik ve meyve bahçelerine ağaç (orman alanları uydudan)
+- [x] Eğimli arazide binalar gömülmüyor: taş temel ve bodrum kat
 - [x] Büyük binalarda ev süsü yok, hanların avluları açık
 - [x] Araba ve yürüyüşte suya girilmiyor (deneme: `node tools/water-test.mjs`)
 - [ ] Hızlı giderken yeni hücre yüklenince yaşanan kısa takılma

@@ -19,14 +19,14 @@ export class Builder {
     const y = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
     y >= 0 ? this.tri(a, b, c, col, null, face) : this.tri(a, c, b, col, null, face);
   }
+  // ground: height of the lowest floor, or a function giving it per wall
   // look(ax, az, bx, bz): what kind of wall this side is (see facade.js)
   walls(r, y0, y1, ground, col, seed, windows, look = null) {
-    const H = y1 - ground;
     for (let i = 0, n = r.length, j = n - 2; i < n; j = i, i += 2) {
       const ax = r[j], az = r[j + 1], bx = r[i], bz = r[i + 1], L = Math.hypot(bx - ax, bz - az);
-      if (L < 0.05) continue;
+      if (L < 0.05) continue; const zero = typeof ground === 'number' ? ground : ground(ax, az, bx, bz), H = y1 - zero;
       const bays = windows && L > 2.4 ? Math.max(1, Math.round(L / 2.9)) : 0, h = bays ? H : -1, s = seed + i * 0.37;
-      const face = look ? look(ax, az, bx, bz) : 0, wide = bays || L / 2.9, A = [ax, y0, az], B = [bx, y0, bz], C = [bx, y1, bz], D = [ax, y1, az], lo = y0 - ground;
+      const face = look ? look(ax, az, bx, bz) : 0, wide = bays || L / 2.9, A = [ax, y0, az], B = [bx, y0, bz], C = [bx, y1, bz], D = [ax, y1, az], lo = y0 - zero;
       const wa = [0, lo, h, s], wb = [wide, lo, h, s], wc = [wide, H, h, s], wd = [0, H, h, s];
       this.tri(A, C, B, col, [wa, wc, wb], face); this.tri(A, D, C, col, [wa, wd, wc], face);
     }
@@ -41,7 +41,9 @@ export class Builder {
     const top = (x, z) => { const s = Math.max(-k, Math.min(k, (x - o.x) * o.dx + (z - o.z) * o.dz)); return [o.x + o.dx * s, y + rh, o.z + o.dz * s]; };
     for (let i = 0, n = r.length, j = n - 2; i < n; j = i, i += 2) {
       const a = [r[j], y, r[j + 1]], b = [r[i], y, r[i + 1]], pa = top(r[j], r[j + 1]), pb = top(r[i], r[i + 1]);
-      this.up(a, b, pb, col, face); if (Math.hypot(pa[0] - pb[0], pa[2] - pb[2]) > 0.05) this.up(a, pb, pa, col, face);
+      const both = Math.abs((b[0] - a[0]) * (pb[2] - a[2]) - (b[2] - a[2]) * (pb[0] - a[0])) < 0.35 * Math.hypot(b[0] - a[0], b[2] - a[2]) * rh; // a step in the outline: upright gable, seen from either side
+      this.up(a, b, pb, col, face); if (both) { this.tri(a, b, pb, col, null, face); this.tri(a, pb, b, col, null, face); }
+      if (Math.hypot(pa[0] - pb[0], pa[2] - pb[2]) > 0.05) { this.up(a, pb, pa, col, face); if (both) { this.tri(a, pb, pa, col, null, face); this.tri(a, pa, pb, col, null, face); } }
     }
   }
   // Primitive with its base centre at (x,y,z), size [w,h,d], turned by deg around the vertical

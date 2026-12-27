@@ -131,9 +131,11 @@ export async function makeCell(x, y, info, cm) {
     const run = (q, way) => { q = q.map(v => v * k); if (ringArea(q) * way >= 0) return q; const o = []; for (let i = q.length - 2; i >= 0; i -= 2) o.push(q[i], q[i + 1]); return o; };
     const r = run(b[8], 1), yards = (b[9] || []).map(q => run(q, -1)); // courtyards run the other way, so their walls look inwards
     if (b[3] !== 5) way.solid(yards.length ? joined(r, yards) : r);
-    let lo = 1e9; for (let i = 0; i < r.length; i += 2) lo = Math.min(lo, H(r[i], r[i + 1]));
-    const h = b[1] / 10, top = lo + h, seed = hash(b[0] || r[0]), start = B.tris;
-    if (cell.grey) { B.walls(r, lo - 3, top, lo, GW, seed, false); B.flat(r, top, GR); return; }
+    // On a slope the ground floor sits at the highest corner; the low side shows its foundation, and whole basement floors where the drop allows
+    let lo = 1e9, base = -1e9; for (let i = 0; i < r.length; i += 2) { const y = H(r[i], r[i + 1]); lo = Math.min(lo, y); base = Math.max(base, y); }
+    const floor = (ax, az, bx, bz) => base - 3 * Math.max(0, Math.floor((base + 0.4 - Math.max(H(ax, az), H(bx, bz), H((ax + bx) / 2, (az + bz) / 2))) / 3));
+    const h = b[1] / 10, top = base + h, seed = hash(b[0] || r[0]), start = B.tris;
+    if (cell.grey) { B.walls(r, lo - 3, top, base, GW, seed, false); B.flat(r, top, GR); return; }
     const roof = col(b[6], ROOFS), kind = b[3];
     if (kind === 5) B.flat(r, top, roof, 0, yards);
     else {
@@ -144,18 +146,18 @@ export async function makeCell(x, y, info, cm) {
         const wx = (ax + bx) / 2, wz = (az + bz) / 2, q = way.front(wx, wz, 15), tx = q ? q[0] - wx : 0, tz = q ? q[1] - wz : 0, face = q && Math.abs((bx - ax) * tz - (bz - az) * tx) / (L * (q[2] || 1)) > 0.6 && (wx - mx) * tx + (wz - mz) * tz > 0; // this side looks at a street
         return (face && trade < (q[3] > 3.6 ? 0.92 : crowd > 0.26 ? Math.min(0.7, crowd * 1.5) : 0) ? SHOP : 0) | (balconies && (face || hash(seed + ax) < 0.3) ? BALCONY : 0);
       };
-      B.walls(r, lo - 3, top, lo, col(b[5], WALLS), seed, kind !== 3 && kind !== 1, look);
-      for (const q of yards) B.walls(q, lo - 3, top, lo, col(b[5], WALLS), seed, kind !== 3);
+      B.walls(r, lo - 3, top, kind === 1 || kind === 3 ? base : floor, col(b[5], WALLS), seed, kind !== 3 && kind !== 1, look);
+      for (const q of yards) B.walls(q, lo - 3, top, floor, col(b[5], WALLS), seed, kind !== 3);
       if (kind === 1 && o) { // Symbolic mosque: dome and one minaret on the real footprint
         B.flat(r, top, rgb('#d9d6cd'));
         const D = o.W * 0.8, lead = '#8b979c', mh = Math.max(20, h * 2.9);
         B.part('cylinder', [o.x, top, o.z], [D, D * 0.12, D], 0, '#efece3');
         B.part('dome', [o.x, top + D * 0.12, o.z], [D * 0.97, D * 0.42, D * 0.97], 0, lead);
         const ax = o.x + o.dx * (o.L / 2 - 0.6) - o.dz * (o.W / 2 + 0.9), az = o.z + o.dz * (o.L / 2 - 0.6) + o.dx * (o.W / 2 + 0.9), g0 = H(ax, az);
-        B.part('box', [ax, g0 - 2, az], [3, h * 0.8 + 2, 3], angle(o), '#efece3');
-        B.part('cylinder', [ax, g0, az], [2, mh, 2], 0, '#f3f0e8');
-        B.part('cylinder', [ax, g0 + mh * 0.72, az], [3.1, 1.1, 3.1], 0, '#e3dfd4');
-        B.part('cone', [ax, g0 + mh, az], [2.3, mh * 0.2, 2.3], 0, lead);
+        B.part('box', [ax, g0 - 2, az], [3, h * 0.8 + 2 + base - g0, 3], angle(o), '#efece3');
+        B.part('cylinder', [ax, g0, az], [2, mh + base - g0, 2], 0, '#f3f0e8');
+        B.part('cylinder', [ax, base + mh * 0.72, az], [3.1, 1.1, 3.1], 0, '#e3dfd4');
+        B.part('cone', [ax, base + mh, az], [2.3, mh * 0.2, 2.3], 0, lead);
       } else if (yards.length) B.flat(r, top, col(kind === 0 && typeof b[6] === 'number' ? 0 : b[6], ROOFS), TILES, yards);
       else if (b[4] && o && r.length <= 16 && ringArea(r) / o.A > 0.74) {
         B.hipRoof(r, top, o, roof, TILES);
@@ -177,7 +179,7 @@ export async function makeCell(x, y, info, cm) {
       }
       if (kind === 2 && o) {
         const tx = o.x + o.dx * (o.L / 2 - 2), tz = o.z + o.dz * (o.L / 2 - 2);
-        B.part('box', [tx, lo, tz], [4, h + 8, 4], angle(o), '#e9e2d0'); B.part('cone', [tx, lo + h + 8, tz], [5, 5, 5], 0, '#6f7478');
+        B.part('box', [tx, lo, tz], [4, top - lo + 8, 4], angle(o), '#e9e2d0'); B.part('cone', [tx, top + 8, tz], [5, 5, 5], 0, '#6f7478');
       }
     }
     B.items.push([start, B.tris, idx]);
