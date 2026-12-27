@@ -5,41 +5,42 @@ const colors = new Map();
 export const rgb = h => { if (!colors.has(h)) { const c = new THREE.Color(h); colors.set(h, [c.r, c.g, c.b]); } return colors.get(h); };
 
 export class Builder {
-  constructor() { this.p = []; this.n = []; this.c = []; this.w = []; this.items = []; }
+  constructor() { this.p = []; this.n = []; this.c = []; this.w = []; this.f = []; this.items = []; }
   get tris() { return this.p.length / 9; }
   // win: per-vertex [bay, metres above ground, wall height, seed]; null = plain surface
-  tri(a, b, c, col, win) {
+  tri(a, b, c, col, win, face = 0) {
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
     let x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx; const l = Math.hypot(x, y, z);
     if (l < 1e-9) return; x /= l; y /= l; z /= l;
     this.p.push(...a, ...b, ...c); this.n.push(x, y, z, x, y, z, x, y, z); this.c.push(...col, ...col, ...col);
-    if (win) this.w.push(...win[0], ...win[1], ...win[2]); else this.w.push(0, 99, -1, 0, 0, 99, -1, 0, 0, 99, -1, 0);
+    this.f.push(face, face, face); if (win) this.w.push(...win[0], ...win[1], ...win[2]); else this.w.push(0, 99, -1, 0, 0, 99, -1, 0, 0, 99, -1, 0);
   }
-  up(a, b, c, col) { // force the face to look upwards
+  up(a, b, c, col, face = 0) { // force the face to look upwards
     const y = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
-    y >= 0 ? this.tri(a, b, c, col) : this.tri(a, c, b, col);
+    y >= 0 ? this.tri(a, b, c, col, null, face) : this.tri(a, c, b, col, null, face);
   }
-  walls(r, y0, y1, ground, col, seed, windows) {
+  // look(ax, az, bx, bz): what kind of wall this side is (see facade.js)
+  walls(r, y0, y1, ground, col, seed, windows, look = null) {
     const H = y1 - ground;
     for (let i = 0, n = r.length, j = n - 2; i < n; j = i, i += 2) {
       const ax = r[j], az = r[j + 1], bx = r[i], bz = r[i + 1], L = Math.hypot(bx - ax, bz - az);
       if (L < 0.05) continue;
       const bays = windows && L > 2.4 ? Math.max(1, Math.round(L / 2.9)) : 0, h = bays ? H : -1, s = seed + i * 0.37;
-      const A = [ax, y0, az], B = [bx, y0, bz], C = [bx, y1, bz], D = [ax, y1, az], lo = y0 - ground;
-      const wa = [0, lo, h, s], wb = [bays, lo, h, s], wc = [bays, H, h, s], wd = [0, H, h, s];
-      this.tri(A, C, B, col, [wa, wc, wb]); this.tri(A, D, C, col, [wa, wd, wc]);
+      const face = look ? look(ax, az, bx, bz) : 0, wide = bays || L / 2.9, A = [ax, y0, az], B = [bx, y0, bz], C = [bx, y1, bz], D = [ax, y1, az], lo = y0 - ground;
+      const wa = [0, lo, h, s], wb = [wide, lo, h, s], wc = [wide, H, h, s], wd = [0, H, h, s];
+      this.tri(A, C, B, col, [wa, wc, wb], face); this.tri(A, D, C, col, [wa, wd, wc], face);
     }
   }
-  flat(r, y, col) {
+  flat(r, y, col, face = 0) {
     const t = earcut(r), P = i => [r[t[i] * 2], y, r[t[i] * 2 + 1]];
-    for (let i = 0; i < t.length; i += 3) this.up(P(i), P(i + 1), P(i + 2), col);
+    for (let i = 0; i < t.length; i += 3) this.up(P(i), P(i + 1), P(i + 2), col, face);
   }
-  hipRoof(r, y, o, col) {
+  hipRoof(r, y, o, col, face = 0) {
     const k = Math.max(0, (o.L - o.W) / 2), rh = Math.min(3.6, o.W * 0.27);
     const top = (x, z) => { const s = Math.max(-k, Math.min(k, (x - o.x) * o.dx + (z - o.z) * o.dz)); return [o.x + o.dx * s, y + rh, o.z + o.dz * s]; };
     for (let i = 0, n = r.length, j = n - 2; i < n; j = i, i += 2) {
       const a = [r[j], y, r[j + 1]], b = [r[i], y, r[i + 1]], pa = top(r[j], r[j + 1]), pb = top(r[i], r[i + 1]);
-      this.up(a, b, pb, col); if (Math.hypot(pa[0] - pb[0], pa[2] - pb[2]) > 0.05) this.up(a, pb, pa, col);
+      this.up(a, b, pb, col, face); if (Math.hypot(pa[0] - pb[0], pa[2] - pb[2]) > 0.05) this.up(a, pb, pa, col, face);
     }
   }
   // Primitive with its base centre at (x,y,z), size [w,h,d], turned by deg around the vertical
@@ -94,6 +95,7 @@ export class Builder {
     g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(this.n), 3));
     g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(this.c), 3));
     g.setAttribute('win', new THREE.BufferAttribute(new Float32Array(this.w), 4));
+    g.setAttribute('face', new THREE.BufferAttribute(new Uint8Array(this.f), 1)); this.f = null;
     this.p = { length: this.p.length }; this.n = this.c = this.w = null;
     return g;
   }

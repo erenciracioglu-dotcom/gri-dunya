@@ -7,34 +7,11 @@ import { U, WALLS, ROOFS, ringArea, hash } from './geo.js';
 import { LAND, ROADC } from './colours.js';
 import { heightGrid } from './terrain.js';
 import { Builder, box2, rgb } from './shapes.js';
+import { buildingMaterial, roofKit, SHOP, BALCONY, TILES, METAL, FLAT } from './facade.js';
 import { wear, flowMap, hasWater } from './water.js';
 import { streets, roadMesh } from './streets.js';
 
-export const night = { value: 0 };
-export const buildingMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0 });
-buildingMaterial.onBeforeCompile = s => {
-  s.uniforms.uNight = night;
-  s.vertexShader = s.vertexShader
-    .replace('#include <common>', '#include <common>\nattribute vec4 win; varying vec4 vWin;')
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWin = win;');
-  s.fragmentShader = s.fragmentShader
-    .replace('#include <common>', `#include <common>
-      varying vec4 vWin; uniform float uNight; float gLit;
-      float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }`)
-    .replace('#include <color_fragment>', `#include <color_fragment>
-      gLit = 0.0;
-      if (vWin.z > 0.0) {
-        float fl = vWin.y / 3.0; vec2 q = vec2(vWin.x, fl), f = fract(q), w = fwidth(q) + 1e-4;
-        float on = step(0.0, vWin.y) * step((floor(fl) + 1.0) * 3.0, vWin.z + 0.5);
-        vec2 e = smoothstep(vec2(0.24, 0.30) - w, vec2(0.24, 0.30) + w, f) * (1.0 - smoothstep(vec2(0.76, 0.80) - w, vec2(0.76, 0.80) + w, f));
-        float m = mix(e.x * e.y, 0.26, smoothstep(0.35, 0.9, max(w.x, w.y))) * on;
-        float r = h21(floor(q) + floor(vWin.w * 97.0));
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.13, 0.16) + r * 0.05, m * 0.82);
-        gLit = m * step(0.52, r);
-      }
-      diffuseColor.rgb *= mix(0.74, 1.0, smoothstep(-0.5, 5.0, vWin.y));`)
-    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.68, 0.34) * gLit * uNight * 1.5;');
-};
+export { night } from './facade.js';
 const treeGeo = (() => {
   const g = new THREE.IcosahedronGeometry(1, 1), p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
@@ -151,6 +128,9 @@ export async function makeCell(x, y, info, cm) {
   // Buildings
   const B = new Builder(), gone = new Set((details?.models || []).flatMap(m => m.replaces || []));
   const angle = o => (-Math.atan2(o.dz, o.dx) * 180) / Math.PI;
+  // How built-up each 60 m square is: shops belong where houses stand close together
+  const Q = 60, dense = new Map(), qk = (x, z) => Math.floor(x / Q) * 1000 + Math.floor(z / Q), kit = [];
+  if (!cell.grey) for (const b of cell.b) { const a = Math.abs(ringArea(b[8])) * k * k, q = qk(b[8][0] * k, b[8][1] * k); dense.set(q, (dense.get(q) || 0) + a / (Q * Q)); }
   cell.b.forEach((b, idx) => {
     if (b[0] && gone.has(b[0])) return;
     let r = b[8].map(v => v * k);
@@ -162,8 +142,14 @@ export async function makeCell(x, y, info, cm) {
     const roof = col(b[6], ROOFS), kind = b[3];
     if (kind === 5) B.flat(r, top, roof);
     else {
-      B.walls(r, lo - 3, top, lo, col(b[5], WALLS), seed, kind !== 3 && kind !== 1);
-      const o = box2(r);
+      const o = box2(r), area = ringArea(r), floors = Math.round(h / 3), home = kind === 0 && area > 45, mx = o ? o.x : r[0], mz = o ? o.z : r[1], rd = home && floors > 1 ? way.front(mx, mz, 34) : null, crowd = dense.get(qk(mx, mz)) || 0;
+      const trade = rd && crowd > 0.14 && area < 2500 ? hash(seed + 's') : 1, balconies = home && floors > 1 && area > 60 && hash(seed + 'b') < 0.72;
+      const look = kind === 3 ? () => METAL : !home ? null : (ax, az, bx, bz) => {
+        const L = Math.hypot(bx - ax, bz - az); if (L < 3.5) return 0; if (!rd) return balconies && L > 6 ? BALCONY : 0;
+        const wx = (ax + bx) / 2, wz = (az + bz) / 2, q = way.front(wx, wz, 15), tx = q ? q[0] - wx : 0, tz = q ? q[1] - wz : 0, face = q && Math.abs((bx - ax) * tz - (bz - az) * tx) / (L * (q[2] || 1)) > 0.6 && (wx - mx) * tx + (wz - mz) * tz > 0; // this side looks at a street
+        return (face && trade < (q[3] > 3.6 ? 0.92 : crowd > 0.26 ? Math.min(0.7, crowd * 1.5) : 0) ? SHOP : 0) | (balconies && (face || hash(seed + ax) < 0.3) ? BALCONY : 0);
+      };
+      B.walls(r, lo - 3, top, lo, col(b[5], WALLS), seed, kind !== 3 && kind !== 1, look);
       if (kind === 1 && o) { // Symbolic mosque: dome and one minaret on the real footprint
         B.flat(r, top, rgb('#d9d6cd'));
         const D = o.W * 0.8, lead = '#8b979c', mh = Math.max(20, h * 2.9);
@@ -174,8 +160,24 @@ export async function makeCell(x, y, info, cm) {
         B.part('cylinder', [ax, g0, az], [2, mh, 2], 0, '#f3f0e8');
         B.part('cylinder', [ax, g0 + mh * 0.72, az], [3.1, 1.1, 3.1], 0, '#e3dfd4');
         B.part('cone', [ax, g0 + mh, az], [2.3, mh * 0.2, 2.3], 0, lead);
-      } else if (b[4] && o && r.length <= 16 && ringArea(r) / o.A > 0.74) B.hipRoof(r, top, o, roof);
-      else B.flat(r, top, roof);
+      } else if (b[4] && o && r.length <= 16 && ringArea(r) / o.A > 0.74) {
+        B.hipRoof(r, top, o, roof, TILES);
+        if (home) { // on the slope that looks south, and near the ridge
+          const nz = o.dx < 0 ? -1 : 1, nx = -o.dz * nz, sz = o.dx * nz, kk = Math.max(0, (o.L - o.W) / 2), rh = Math.min(3.6, o.W * 0.27), at = (s, t) => [o.x + o.dx * s * kk + nx * t * o.W, top + rh * (1 - Math.abs(t) * 2), o.z + o.dz * s * kk + sz * t * o.W], a = hash(seed + 'k');
+          if (o.W > 5.5 && a < 0.5) { const p = at(hash(seed + 'p') * 1.6 - 0.8, sz > 0.35 ? 0.22 : 0.08); kit.push([0, p[0], p[1] - 0.25, p[2], 0, 1]); }
+          if (hash(seed + 'c') < 0.6) { const p = at(hash(seed + 'q') * 1.8 - 0.9, -0.12); kit.push([2, p[0], p[1] - 0.2, p[2], -Math.atan2(o.dz, o.dx), 1]); }
+          if (hash(seed + 'd') < 0.45) { const p = at(hash(seed + 'e') * 2 - 1, 0.03); kit.push([1, p[0], p[1] - 0.1, p[2], 0, 1]); }
+        }
+      } else {
+        const bare = home && hash(seed + 'f') < 0.6; // not every flat roof is painted tile red
+        B.flat(r, top, bare ? rgb(ROOFS[[3, 4, 7][Math.floor(hash(seed + 'g') * 3)]]) : roof, FLAT);
+        if (home && o && area / o.A > 0.8 && area > 70) {
+          const at = (s, t) => [o.x + o.dx * s * o.L - o.dz * t * o.W, top, o.z + o.dz * s * o.L + o.dx * t * o.W];
+          if (bare && floors > 1 && o.W > 8 && hash(seed + 'h') < 0.8) kit.push([3, ...at(0.12, 0), -Math.atan2(o.dz, o.dx), 1]);
+          for (let n = Math.min(4, Math.floor(area / 90)), i = 0; i < n; i++) if (hash(seed + 'k' + i) < 0.6) kit.push([0, ...at(-0.32 + (i % 2) * 0.16, -0.25 + Math.floor(i / 2) * 0.45), 0, 1]);
+          if (hash(seed + 'd') < 0.6) kit.push([1, ...at(0.36, 0.3), 0, 1.15]);
+        }
+      }
       if (kind === 2 && o) {
         const tx = o.x + o.dx * (o.L / 2 - 2), tz = o.z + o.dz * (o.L / 2 - 2);
         B.part('box', [tx, lo, tz], [4, h + 8, 4], angle(o), '#e9e2d0'); B.part('cone', [tx, lo + h + 8, tz], [5, 5, 5], 0, '#6f7478');
@@ -202,9 +204,13 @@ export async function makeCell(x, y, info, cm) {
     }
     t.castShadow = t.receiveShadow = true; group.add(t);
   }
-  let sharp = false, surf;
+  let sharp = false, surf, roofs;
   return {
     x, y, group, info, cell, H, mesh, details, decks, ground, watery, streets: way,
+    kit(on) { // roof furniture, made the first time someone comes close
+      if (on && roofs === undefined) { roofs = kit.length ? roofKit(kit) : null; if (roofs) group.add(roofs); return true; }
+      if (roofs && roofs.visible !== on) { roofs.visible = on; return true; } return false;
+    },
     surface(on) { // crisp road surfaces, made the first time someone comes close
       if (on && surf === undefined) { surf = roadMesh(cell, cm, k, H); if (surf) group.add(surf); return true; }
       if (surf && surf.visible !== on) { surf.visible = on; return true; } return false;

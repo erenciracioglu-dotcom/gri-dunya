@@ -31,6 +31,12 @@ export function streets(cell, cm, k, H) {
       }
       return best;
     },
+    // The nearest road surface within r metres of a building, as [x, z, distance, half its width], or null. Cheap: looks at one ring of bins.
+    front(px, pz, r) {
+      let bx = 0, bz = 0, bd = r, hw = 0;
+      for (let i = Math.floor((px - r) / BS); i <= (px + r) / BS; i++) for (let j = Math.floor((pz - r) / BS); j <= (pz + r) / BS; j++) for (const s of roads.m.get(key(i, j)) || []) { const [x, z] = closest(px, pz, s[0], s[1], s[2], s[3]), d = Math.hypot(px - x, pz - z); if (d < bd) { bd = d; bx = x; bz = z; hw = s[4]; } }
+      return bd < r ? [bx, bz, bd, hw] : null;
+    },
     // Trees at the edge of a road move up to 2.6 m onto the verge; those in the middle of it are left out.
     // Returns [x, z, free space to the road, id]
     trees(t, k) {

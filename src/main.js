@@ -152,6 +152,7 @@ function stream() {
   $('load').hidden = !busy.size && !busyFar.size && !busyBlock.size; scene.fog.density = 0.000024 * Math.min(1, 5000 / alt); // clearer air the higher you are
   const low = move === 'walk' || move === 'car' || camera.position.y - ground(camera.position.x, camera.position.z) < 260;
   for (const c of live.values()) if (c.surface(low && Math.hypot(c.x + 0.5 - cx, c.y + 0.5 - cy) < 1.3)) touch();
+  for (const c of live.values()) if (c.kit(alt < 1500 && Math.hypot(c.x + 0.5 - cx, c.y + 0.5 - cy) < 1.15)) { touch(); shadow = true; }
   for (const c of live.values()) if (c.sharpen(alt < 1100 && Math.floor(cx) === c.x && Math.floor(cy) === c.y)) touch();
   lookForWater(alt); plate(cx, cy);
 }
@@ -341,7 +342,7 @@ function click(e) {
   const it = c.pick(hit.faceIndex); if (it == null) return;
   if (typeof it === 'object') { card(it.name, [it.note, T.cert[it.certainty], T.by(c.details.by), it.sources.map(s => s.name).join(', ')].filter(Boolean)); return; }
   const b = c.cell.b[it], name = b[7] >= 0 ? c.cell.names[b[7]] : T.kinds[b[3]], h = (b[1] / 10).toLocaleString(lang === 'tr' ? 'tr-TR' : 'en-GB', { maximumFractionDigits: 1 });
-  const lines = [T.height(h, b[2]), T.by(c.cell.by)]; if (b[3] === 1 || b[3] === 2) lines.push(T.symbolic);
+  const lines = [T.height(h, b[2]), T.by(c.cell.by)]; if (b[3] === 1 || b[3] === 2) lines.push(T.symbolic); else if (b[3] === 0) lines.push(T.trim);
   let link = null; if (b[0]) { link = el('a', '', T.osm); link.href = `https://www.openstreetmap.org/${{ w: 'way', r: 'relation', n: 'node' }[b[0][0]]}/${b[0].slice(1)}`; link.target = '_blank'; link.rel = 'noopener'; }
   card(name, lines, link ? [link] : []);
 }

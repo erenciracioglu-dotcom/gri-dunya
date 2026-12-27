@@ -12,6 +12,9 @@ Harita sahibinin iş listesi. Artan kota olduğunda "haydi Çanakkale'yi ekle" y
 - [x] 1915 Çanakkale Köprüsü (elle)
 - [ ] Çanakkale: saat kulesi, Çimenlik Kalesi, Truva atı, kordon elle
 - [x] Köprünün üstünden arabayla geçiş
+- [x] Cephe ve çatı süsleri (vitrin, balkon, klima, kiremit, güneş enerjisi, çanak)
+- [ ] Ormanlara ve zeytinliklere ağaç (yeşil alanlar düz boya)
+- [ ] Tarla ve zemin dokusu, sokak lambaları
 - [x] Canlı su (water.js dalgaları): deniz, göl, nehir
 - [ ] Diğer köprü ve viyadükler: şu an yol zemini izliyor. Osmangazi Köprüsü ilk aday
 - [ ] Bursa: Ulu Cami, Yeşil Türbe, Tophane saat kulesi elle

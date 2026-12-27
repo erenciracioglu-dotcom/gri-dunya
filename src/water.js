@@ -64,7 +64,7 @@ const COLOUR = /* glsl */ `#include <map_fragment>
     vec3 wc = mix(mix(uLakeA, uLakeB, deep), mix(uSeaA, uSeaB, deep), sea); wc = mix(wc, uRiver, run * 0.85);
     #ifdef NEAR // a narrow band of surf that comes and goes
       float f = wn(p * 0.45 + a * 3.0 + uTime * 0.12) * 0.5 + wn(RA * p * 1.3 + b * 2.0 - uTime * 0.2) * 0.32 + wn(RB * p * 3.7) * 0.18, tide = 0.5 + 0.5 * sin(uTime * 0.75 + wn(p * 0.03) * 9.0);
-      float foam = smoothstep(0.66 + tide * 0.10, 0.5, t1) * smoothstep(0.35, 0.62, f) * mix(0.25, 0.85, sea) * (1.0 - run) * (1.0 - smoothstep(0.8, 3.0, foot)); wc = mix(wc, vec3(0.86, 0.89, 0.88), foam); wVar += foam * 0.1;
+      float foam = (1.0 - smoothstep(0.5, 0.66 + tide * 0.10, t1)) * smoothstep(0.35, 0.62, f) * mix(0.25, 0.85, sea) * (1.0 - run) * (1.0 - smoothstep(0.8, 3.0, foot)); wc = mix(wc, vec3(0.86, 0.89, 0.88), foam); wVar += foam * 0.1;
     #endif
     diffuseColor.rgb = mix(diffuseColor.rgb, wc, wet);
   } }`;
