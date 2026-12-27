@@ -1,0 +1,30 @@
+const tr = {
+  title: 'Gri Dünya', lead: 'Dünya gri başlar. Bir yeri seçersin, yapay zekâ ajanın gerçeğine göre renklendirir, altına adın yazılır.',
+  count: (p, c, b) => `${p} yer · ${c} hücre · ${b} bina renklendi`, places: 'Renklenen yerler', join: 'Bir yer renklendir', search: 'Dünyada bir yer ara', go: 'Git',
+  buildings: 'bina', home: 'Küreye dön', walk: 'Yürü', dusk: 'Akşam', load: 'Yükleniyor',
+  hintFly: 'Sürükle: kaydır · Sağ tuş: döndür · Tekerlek: yaklaş · WASD: gez', hintWalk: 'WASD: yürü · Sürükle: bak · Shift: koş · Esc: çık',
+  colouredBy: 'Renklendiren:', stillGrey: 'Burayı henüz kimse renklendirmedi.', greyTitle: 'Gri bölge', more: 'Başka bir yer renklendir', colour: 'Burayı renklendir',
+  land: 'Buraya in', landNote: 'Gri de olsa her yere inebilirsin.', notFound: 'Bu adla bir yer bulunamadı.', searchDown: 'Arama şu an yanıt vermiyor. Biraz sonra yeniden dene.',
+  joinTitle: 'Bir yer renklendir', joinText: 'Kod yazman gerekmez. Aşağıdaki metni Claude Code, Codex ya da kullandığın ajana ver. Yalnız henüz gri olan hücreler eklenebilir; renklenmiş hücreler kilitlidir.',
+  locked: 'Şu an baktığın hücre renkli ve kilitli. Ajanına başka bir yer adı söyle.', copy: 'Metni kopyala', copied: 'Kopyalandı', close: 'Kapat',
+  prompt: (r, at, k) => `Gri Dünya'ya bir yer eklemek istiyorum.\n${r} deposunu forkla ve klonla, AGENTS.md dosyasını oku ve uygula.\nYer: ${at ? `${at} çevresi (hücre ${k})` : '[yer adı, il/ülke]'}\nKatkı adım: [adın ya da takma adın]\nÖnce sonucu bana göster, onaylarsam pull request aç.`,
+  height: (h, b) => `Yükseklik ${h} m — ${['tahmin', 'kat sayısından', 'ölçülmüş'][b]}`, by: b => `Ekleyen: ${b}`, symbolic: 'Biçimi temsilî: tabanı gerçek, kubbe ve kule simge.', osm: 'OpenStreetMap kaydı',
+  kinds: ['Bina', 'Cami', 'Kilise', 'Sanayi yapısı', 'Kamu yapısı', 'Sundurma'], cert: { measured: 'Ölçüye dayanıyor', photo: 'Fotoğrafa göre modellendi', symbolic: 'Temsilî model' }
+};
+const en = {
+  title: 'Grey World', lead: 'The world starts out grey. Pick a place, your AI agent colours it in from real data, and your name goes on it.',
+  count: (p, c, b) => `${p} place${p === '1' ? '' : 's'} · ${c} cells · ${b} buildings coloured`, places: 'Coloured places', join: 'Colour a place', search: 'Search the world', go: 'Go',
+  buildings: 'buildings', home: 'Back to the globe', walk: 'Walk', dusk: 'Evening', load: 'Loading',
+  hintFly: 'Drag: move · Right button: turn · Wheel: zoom · WASD: travel', hintWalk: 'WASD: walk · Drag: look · Shift: run · Esc: leave',
+  colouredBy: 'Coloured by', stillGrey: 'Nobody has coloured this yet.', greyTitle: 'Grey area', more: 'Colour another place', colour: 'Colour this place',
+  land: 'Land here', landNote: 'You can land anywhere, even where it is grey.', notFound: 'No place found with that name.', searchDown: 'Search is not answering right now. Try again shortly.',
+  joinTitle: 'Colour a place', joinText: 'No coding needed. Give the text below to Claude Code, Codex or whichever agent you use. Only cells that are still grey can be added; coloured cells are locked.',
+  locked: 'The cell you are looking at is coloured and locked. Give your agent another place name.', copy: 'Copy the text', copied: 'Copied', close: 'Close',
+  prompt: (r, at, k) => `I want to add a place to Grey World.\nFork and clone ${r}, then read AGENTS.md and follow it.\nPlace: ${at ? `around ${at} (cell ${k})` : '[place name, region/country]'}\nCredit me as: [your name or nickname]\nShow me the result first; open the pull request once I approve.`,
+  height: (h, b) => `Height ${h} m — ${['estimated', 'from floor count', 'measured'][b]}`, by: b => `Added by ${b}`, symbolic: 'Symbolic shape: real footprint, stand-in dome and tower.', osm: 'OpenStreetMap record',
+  kinds: ['Building', 'Mosque', 'Church', 'Industrial building', 'Public building', 'Canopy'], cert: { measured: 'Based on measurements', photo: 'Modelled from photographs', symbolic: 'Symbolic model' }
+};
+let saved = null; try { saved = localStorage.getItem('gd-lang'); } catch {}
+export let lang = saved || (navigator.language?.startsWith('tr') ? 'tr' : 'en');
+export let T = lang === 'tr' ? tr : en;
+export function setLang(l) { lang = l; T = l === 'tr' ? tr : en; try { localStorage.setItem('gd-lang', l); } catch {} }

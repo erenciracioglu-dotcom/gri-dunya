@@ -1,0 +1,29 @@
+{
+  "name": "gri-dunya",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Grey World: a real 3D world map that people colour in, one cell at a time.",
+  "license": "SEE LICENSE IN README.md",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@duckdb/node-api": "^2.0.1-r.2",
+    "earcut": "^3.3.0"
+  },
+  "devDependencies": {
+    "@fontsource-variable/archivo": "^6.0.1",
+    "@mapbox/vector-tile": "^3.0.0",
+    "esbuild": "^0.28.2",
+    "pbf": "^5.2.1",
+    "puppeteer-core": "^26.3.0",
+    "three": "^0.188.0"
+  },
+  "scripts": {
+    "start": "node tools/build.mjs --serve",
+    "build": "node tools/build.mjs",
+    "add": "node tools/add.mjs",
+    "test": "node tools/test-rules.mjs"
+  }
+}

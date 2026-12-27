@@ -1,0 +1,49 @@
+// Checks every cell, then builds the site into dist/. With --serve it also opens a local server.
+import fs from 'node:fs';
+import path from 'node:path';
+import http from 'node:http';
+import { createHash } from 'node:crypto';
+import { build } from 'esbuild';
+import { x2lon, y2lat } from '../src/geo.js';
+import { checkCell, checkDetails, LIMITS } from './rules.mjs';
+
+const ROOT = path.resolve(import.meta.dirname, '..'), DIST = path.join(ROOT, 'dist'), CELLS = path.join(ROOT, 'cells');
+const problems = [], cells = {}, places = new Map();
+for (const id of fs.existsSync(CELLS) ? fs.readdirSync(CELLS).sort() : []) {
+  const dir = path.join(CELLS, id), files = fs.readdirSync(dir);
+  for (const f of files) if (f !== 'cell.json' && f !== 'details.json') problems.push(`cells/${id}/${f}: unexpected file`);
+  if (!files.includes('cell.json')) { problems.push(`cells/${id}: cell.json is missing`); continue; }
+  const raw = fs.readFileSync(path.join(dir, 'cell.json')), h = createHash('sha256').update(raw);
+  if (raw.length > LIMITS.cellBytes) problems.push(`cells/${id}: cell.json is too big`);
+  const c = JSON.parse(raw), bad = checkCell(c, id); problems.push(...bad); if (bad.length) continue;
+  let d = 0;
+  if (files.includes('details.json')) {
+    const r2 = fs.readFileSync(path.join(dir, 'details.json')), dj = JSON.parse(r2); h.update(r2);
+    if (r2.length > LIMITS.detailBytes) problems.push(`cells/${id}: details.json is too big`);
+    problems.push(...checkDetails(dj, id)); d = dj.models?.length || 0;
+  }
+  cells[id] = { place: c.place, by: c.by, ...(c.link && { link: c.link }), added: c.added, n: c.b.length, ...(d && { d }), v: h.digest('hex').slice(0, 8) };
+  const p = places.get(c.place) || { name: c.place, by: [], cells: 0, buildings: 0, added: c.added, w: 0, sx: 0, sy: 0 };
+  if (!p.by.includes(c.by)) p.by.push(c.by); const w = c.b.length ** 2 + 1;
+  p.cells++; p.buildings += c.b.length; p.w += w; p.sx += (c.x + 0.5) * w; p.sy += (c.y + 0.5) * w; if (c.added < p.added) p.added = c.added; places.set(c.place, p);
+}
+if (problems.length) { console.error(problems.slice(0, 40).join('\n')); process.exit(1); }
+const index = { cells, places: [...places.values()].map(({ w, sx, sy, ...p }) => ({ ...p, lat: +y2lat(sy / w).toFixed(5), lon: +x2lon(sx / w).toFixed(5) })).sort((a, b) => (a.added < b.added ? 1 : -1)) };
+
+fs.rmSync(DIST, { recursive: true, force: true }); fs.mkdirSync(DIST, { recursive: true });
+await build({ entryPoints: [path.join(ROOT, 'src/main.js')], outfile: path.join(DIST, 'app.js'), bundle: true, minify: true, format: 'esm', target: 'es2022', logLevel: 'warning' });
+await build({ entryPoints: [path.join(ROOT, 'src/app.css')], outfile: path.join(DIST, 'app.css'), bundle: true, minify: true, loader: { '.woff2': 'file' }, assetNames: 'fonts/[name]', logLevel: 'warning' });
+fs.copyFileSync(path.join(ROOT, 'src/index.html'), path.join(DIST, 'index.html'));
+fs.cpSync(path.join(ROOT, 'public'), DIST, { recursive: true });
+if (fs.existsSync(CELLS)) fs.cpSync(CELLS, path.join(DIST, 'cells'), { recursive: true });
+fs.writeFileSync(path.join(DIST, 'index.json'), JSON.stringify(index));
+console.log(`${Object.keys(cells).length} cells, ${index.places.length} places, ${index.places.reduce((s, p) => s + p.buildings, 0)} buildings. Everything passed.`);
+
+if (process.argv.includes('--serve')) {
+  const port = +(process.env.PORT || 5188), types = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css', json: 'application/json', svg: 'image/svg+xml', webp: 'image/webp', woff2: 'font/woff2' };
+  http.createServer((q, s) => {
+    let f = path.normalize(path.join(DIST, decodeURIComponent(q.url.split('?')[0]))); if (f === DIST || f === DIST + path.sep) f = path.join(DIST, 'index.html');
+    if (!f.startsWith(DIST + path.sep) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { s.writeHead(404); return s.end(); }
+    s.writeHead(200, { 'Content-Type': types[path.extname(f).slice(1)] || 'application/octet-stream', 'Cache-Control': 'no-store' }); fs.createReadStream(f).pipe(s);
+  }).listen(port, '127.0.0.1', () => console.log(`http://localhost:${port}`));
+}

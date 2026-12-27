@@ -1,0 +1,25 @@
+# Sırada ne var
+
+Harita sahibinin iş listesi. Artan kota olduğunda "haydi Çanakkale'yi ekle" ya da "Gri Dünya'da sıradakini yap" demek yeterli.
+
+**Bir yer eklemek:** AGENTS.md'deki adımlar. `node tools/add.mjs "Çanakkale" --name Çanakkale --by eren --floors 6`, ekran görüntüsüyle kontrol, `npm run build`, `main`'e push. Site kendiliğinden yayınlanır.
+
+**Kota azsa:** yalnız yeni yer ekle; iş neredeyse tamamen betikte.
+**Kota çoksa:** aşağıdaki elle modelleme işlerinden al. Asıl güzelleştiren onlar.
+
+## Yeni yerler
+- [ ] Çanakkale merkez (binalarının çoğu Overture'dan gelecek; saat kulesi, Çimenlik Kalesi, kordon elle)
+- [ ] Karabiga
+- [ ] Bozcaada
+- [ ] Gelibolu
+- [ ] Assos / Behramkale
+
+## Biga'yı güzelleştirme
+- [ ] Ulu Camii, Çarşı Camii, Kurşunlu Cami: açık lisanslı fotoğraf bulunursa gerçek biçimleriyle
+- [ ] İlyas Bayram Stadyumu tribünleri
+- [ ] Biga Çayı üstündeki köprüler
+- [ ] Merkezdeki kat sayıları: OpenStreetMap'te yalnız birkaç binada yazılı, kalanı tahmin. Bilen biri OSM'ye girerse `--rebuild` ile harita da düzelir.
+
+## Altyapı
+- [ ] İlk dış katkı gelince: onay akışı rahat mı, bak
+- [ ] `cells/` toplamı 700 MB'ı geçerse hücreleri ayrı bir depoya taşı (GitHub Pages sınırı 1 GB)

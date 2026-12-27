@@ -1,0 +1,33 @@
+// npm test: the lock and the data rules against hostile and honest examples.
+import fs from 'node:fs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import { checkCell, checkDetails, checkScope } from './rules.mjs';
+const CELLS = path.resolve(import.meta.dirname, '../cells'), id = fs.readdirSync(CELLS)[0], taken = new Set(fs.readdirSync(CELLS));
+const good = () => JSON.parse(fs.readFileSync(path.join(CELLS, id, 'cell.json')));
+const bad = (name, fn, re) => { const c = good(); fn(c); const o = checkCell(c, id); assert(o.some(m => re.test(m)), `${name}: ${o}`); console.log('rejected:', name); };
+const scope = (name, files, ok) => { assert.equal(checkScope(files, taken).problems.length === 0, ok, name); console.log(ok ? 'accepted:' : 'rejected:', name); };
+const add = f => ({ filename: f, status: 'added' });
+
+assert.deepEqual(checkCell(good(), id), []); console.log('accepted: a real cell');
+scope('a new grey cell', [add('cells/1-1/cell.json'), add('cells/1-1/details.json')], true);
+scope('overwriting a coloured cell', [{ filename: `cells/${id}/cell.json`, status: 'modified' }], false);
+scope('deleting a coloured cell', [{ filename: `cells/${id}/cell.json`, status: 'removed' }], false);
+scope('slipping details into a coloured cell', [add(`cells/${id}/details.json`)], false);
+scope('moving a coloured cell away', [{ filename: 'cells/1-1/cell.json', status: 'renamed' }], false);
+scope('changing the site code', [add('cells/1-1/cell.json'), { filename: 'src/main.js', status: 'modified' }], false);
+scope('changing the workflow', [add('.github/workflows/x.yml')], false);
+scope('path tricks', [add('cells/1-1/../../src/main.js')], false);
+scope('same cell under another name', [add(`cells/0${id}/cell.json`)], false);
+assert(checkCell(good(), '0' + id).length);
+bad('script in a name', c => { c.place = '<img src=x>'; }, /place name/);
+bad('javascript: link', c => { c.link = 'javascript:alert(1)'; }, /link/);
+bad('hidden extra field', c => { c.payload = 'x'; }, /unknown field/);
+bad('Google as a source', c => { c.sources[0].name = 'Google Earth'; }, /closed map/);
+bad('no licence', c => { c.sources[0].license = 'all rights reserved'; }, /licence/);
+bad('building outside its own cell', c => { c.b[0][8] = c.b[0][8].map(v => v - 9000 - 16384); }, /invalid/);
+bad('kilometre-high tower', c => { c.b[0][1] = 90000; }, /invalid/);
+bad('data for another cell', c => { c.x++; }, /do not match/);
+const model = { v: 1, by: 'a', models: [{ name: 'x', at: [5, 5], certainty: 'symbolic', sources: [{ name: 'me', license: 'own-work' }], parts: [{ shape: 'box', pos: [0, 0, 0], size: [1, 1, 1], color: '#ffffff' }] }] };
+assert.deepEqual(checkDetails(model, id), []); model.models[0].parts[0].size[1] = 1e6; assert(checkDetails(model, id).length); console.log('rejected: giant model part');
+assert.match(checkCell(null, id)[0], /not an object/); console.log('All good.');

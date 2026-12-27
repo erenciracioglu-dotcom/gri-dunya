@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gri Dünya · Grey World</title>
+<meta name="description" content="A real 3D world map that starts grey. People colour it in, one place at a time, with their own AI agents.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' https://tiles.openfreemap.org https://s3.amazonaws.com https://nominatim.openstreetmap.org; object-src 'none'; base-uri 'none'">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="app.css">
+</head>
+<body data-mode="globe">
+<canvas id="view"></canvas>
+<div id="fade"></div>
+<header>
+  <button id="home" data-l="home"><i></i><b data-t="title"></b></button>
+  <form id="find" role="search"><input id="q" autocomplete="off" enterkeyhint="search"><button data-t="go"></button></form>
+  <span class="gap"></span>
+  <details><summary data-t="places"></summary><ul id="list"></ul></details>
+  <button id="lang"></button>
+</header>
+<section id="intro">
+  <h1 data-t="title"></h1>
+  <p data-t="lead"></p>
+  <button id="join2" class="solid" data-t="join"></button>
+  <p id="count"></p>
+</section>
+<section id="plate"></section>
+<section id="card" hidden aria-live="polite"></section>
+<nav id="tools">
+  <span id="load" data-t="load" hidden></span>
+  <button id="walk" aria-pressed="false" data-t="walk"></button>
+  <button id="dusk" aria-pressed="false" data-t="dusk"></button>
+</nav>
+<footer><span id="hint"></span><span>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> · © <a href="https://openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a> · <a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noopener">Overture</a> · <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Terrain Tiles</a> · <a href="https://github.com/erenciracioglu-dotcom/gri-dunya" target="_blank" rel="noopener">GitHub</a></span></footer>
+<dialog id="join">
+  <form method="dialog">
+    <h2 data-t="joinTitle"></h2>
+    <p data-t="joinText"></p>
+    <p id="locked" data-t="locked" hidden></p>
+    <pre id="ask"></pre>
+    <div><button type="button" id="copy" class="solid" data-t="copy"></button><button data-t="close"></button></div>
+  </form>
+</dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>
