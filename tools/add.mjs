@@ -243,6 +243,10 @@ const areaKind = t => {
 const roadKind = t => {
   if (t.railway) return [3, 30];
   const h = t.highway; if (!h || t.tunnel === 'yes' || t.area === 'yes') return null;
+  const big = /^(motorway|trunk|primary|secondary|tertiary)/.test(h), lanes = parseInt(t.lanes);
+  // Lane count decides the width when it is known; one side of a divided road is not as wide as a whole road
+  if (big && lanes > 0 && lanes < 9) return [/^tertiary/.test(h) ? 1 : 0, Math.round(lanes * 33 + 12)];
+  if (big && t.oneway === 'yes') return [/^tertiary/.test(h) ? 1 : 0, /_link/.test(h) ? 50 : /^tertiary/.test(h) ? 60 : 80];
   if (/^(motorway|trunk)/.test(h)) return [0, 130]; if (/^primary/.test(h)) return [0, 110]; if (/^secondary/.test(h)) return [0, 90];
   if (/^tertiary/.test(h)) return [1, 80]; if (/^(residential|unclassified|living_street)/.test(h)) return [1, 60];
   if (h === 'service') return [1, 40]; if (h === 'pedestrian') return [2, 60]; if (h === 'steps') return [4, 25];

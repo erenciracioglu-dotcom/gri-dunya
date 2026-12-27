@@ -1,5 +1,6 @@
 // Turns one cell (coloured data from cells/, or a live grey tile) into meshes.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { U, WALLS, ROOFS, ringArea, hash } from './geo.js';
@@ -38,9 +39,12 @@ const treeGeo = (() => {
     const k = 0.85 + 0.3 * hash([p.getX(i), p.getY(i), p.getZ(i)].map(v => v.toFixed(2)).join());
     p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 1.15 + 1.5, p.getZ(i) * k);
   }
-  g.computeVertexNormals(); return g;
+  g.computeVertexNormals();
+  const trunk = new THREE.CylinderGeometry(0.09, 0.13, 1.1, 6, 1, true).toNonIndexed(); trunk.translate(0, 0.3, 0); // reaches a little into the ground
+  const tint = (q, c) => { q.deleteAttribute('uv'); q.setAttribute('color', new THREE.BufferAttribute(new Float32Array(q.attributes.position.count * 3).map((_, i) => c[i % 3]), 3)); return q; };
+  return mergeGeometries([tint(g.index ? g.toNonIndexed() : g, [1, 1, 1]), tint(trunk, [1.25, 0.5, 0.6])]);
 })();
-const treeMat = new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true });
+const treeMat = new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true, vertexColors: true });
 
 const LAND = { base: '#d8d3ba', 0: '#a4bd80', 1: '#7d9c68', 2: ['#d3cf9c', '#c5c98f', '#dccfa0', '#bfc289'], 3: '#b9c98f', 4: '#a5b88d', 5: '#d0cbc2', 6: '#dcd6c6', 7: '#76a5b4', 8: '#86b070', 9: '#e8dbb0', 10: '#d3cbbb' };
 const GREY = { base: '#dfdfdd', 1: '#d5d6d3', 0: '#d9dad7', 7: '#c2c9cd' };
@@ -162,10 +166,11 @@ export async function makeCell(x, y, info, cm) {
   let mesh = null;
   if (B.tris) { mesh = new THREE.Mesh(B.geometry(), buildingMaterial); mesh.castShadow = mesh.receiveShadow = true; group.add(mesh); }
   if (cell.t.length) {
-    const n = cell.t.length / 2, t = new THREE.InstancedMesh(treeGeo, treeMat, n), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
+    const trees = way.trees(cell.t, k).map(([px, pz, free, id]) => { const q = hash(id); return [px, pz, q, Math.min(1.7 + q * 1.9, Math.max(1.05, free * 1.05))]; });
+    const n = trees.length, t = new THREE.InstancedMesh(treeGeo, treeMat, n), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
     for (let i = 0; i < n; i++) {
-      const px = cell.t[2 * i] * k, pz = cell.t[2 * i + 1] * k, q = hash(cell.t[2 * i] + ',' + cell.t[2 * i + 1]), s = 1.7 + q * 1.9;
-      t.setMatrixAt(i, M.compose(new THREE.Vector3(px, H(px, pz), pz), Q.setFromAxisAngle(Y, q * 40), new THREE.Vector3(s, s * (1 + q * 0.4), s)));
+      const [px, pz, q, s] = trees[i];
+      t.setMatrixAt(i, M.compose(new THREE.Vector3(px, H(px, pz), pz), Q.setFromAxisAngle(Y, q * 40), new THREE.Vector3(s, Math.max(s, 1.6 + q) * (1 + q * 0.4), s)));
       t.setColorAt(i, c.setHSL(0.24 + q * 0.07, 0.27, 0.3 + q * 0.1));
     }
     t.castShadow = t.receiveShadow = true; group.add(t);

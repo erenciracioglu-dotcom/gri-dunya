@@ -31,6 +31,21 @@ export function streets(cell, cm, k, H) {
       }
       return best;
     },
+    // Trees at the edge of a road move up to 2.6 m onto the verge; those in the middle of it are left out.
+    // Returns [x, z, free space to the road, id]
+    trees(t, k) {
+      const out = [];
+      for (let i = 0; i < t.length; i += 2) {
+        let x = t[i] * k, z = t[i + 1] * k, r = this.road(x, z), free = r ? r.d - r.hw : 99;
+        if (free <= 1.1) {
+          if (free < -1.5 || r.d < 0.3) continue;
+          const s = (r.hw + 1.2) / r.d; x = r.x + (x - r.x) * s; z = r.z + (z - r.z) * s; r = this.road(x, z); free = r ? r.d - r.hw : 99;
+          if (free < 0.9 || this.push(x, z, 0.5)) continue;
+        }
+        out.push([x, z, free, t[i] + ',' + t[i + 1]]);
+      }
+      return out;
+    },
     // Where a circle of radius r has to move to be clear of the walls, or null
     push(px, pz, r) {
       let hit = false; const x0 = px, z0 = pz;
@@ -48,11 +63,13 @@ export function streets(cell, cm, k, H) {
   };
 }
 
-const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4, side: THREE.DoubleSide });
+// Drawn right after the ground, in painter's order (paths, streets, main roads, lane marks) and without writing depth,
+// so overlapping pieces can never flicker against each other.
+const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -12, depthWrite: false });
 const COL = ['#77766f', '#8b8982', '#d6c7a6'];
 // Road surfaces as geometry: sharp at eye level, where the painted ground would blur
 export function roadMesh(cell, cm, k, H) {
-  const p = [], c = [];
+  const p = [], c = [], marks = [];
   const quad = (a, b, d, e, col) => { p.push(...a, ...b, ...d, ...a, ...d, ...e); for (let i = 0; i < 6; i++) c.push(...col); };
   const P = (x, z, y) => [x, H(x, z) + y, z];
   for (const [kind, w, r] of [...cell.r].sort((a, b) => b[0] - a[0])) {
@@ -63,13 +80,14 @@ export function roadMesh(cell, cm, k, H) {
       const len = Math.hypot(dx, dz); if (!ok || t0 >= t1 || len < 0.05) continue;
       const ux = dx / len, uz = dz / len, nx = -uz * hw, nz = ux * hw, a = t0 * len, b = t1 * len, n = Math.max(1, Math.ceil((b - a) / 5));
       for (let j = 0; j < n; j++) { const s = a + ((b - a) * j) / n, e = a + ((b - a) * (j + 1)) / n, x0 = ax + ux * s, z0 = az + uz * s, x1 = ax + ux * e, z1 = az + uz * e; quad(P(x0 + nx, z0 + nz, y), P(x1 + nx, z1 + nz, y), P(x1 - nx, z1 - nz, y), P(x0 - nx, z0 - nz, y), col); }
-      if (t1 === 1 && i + 4 < r.length) for (let j = 0; j < 10; j++) { const u = (j / 10) * 2 * Math.PI, v = ((j + 1) / 10) * 2 * Math.PI; p.push(...P(bx, bz, y), ...P(bx + Math.cos(u) * hw, bz + Math.sin(u) * hw, y), ...P(bx + Math.cos(v) * hw, bz + Math.sin(v) * hw, y)); c.push(...col, ...col, ...col); }
-      if (kind === 0 && !cell.grey) { const m = rgb('#e9e6da'), h = 0.08; for (let s = Math.ceil((run + a) / 9) * 9 - run; s + 3 < b; s += 9) { const x0 = ax + ux * s, z0 = az + uz * s, x1 = x0 + ux * 3, z1 = z0 + uz * 3, ex = -uz * h, ez = ux * h; quad(P(x0 + ex, z0 + ez, 0.17), P(x1 + ex, z1 + ez, 0.17), P(x1 - ex, z1 - ez, 0.17), P(x0 - ex, z0 - ez, 0.17), m); } }
+      if (t1 === 1 && i + 4 < r.length) for (let j = 0; j < 10; j++) { const u = (j / 10) * 2 * Math.PI, v = ((j + 1) / 10) * 2 * Math.PI; p.push(...P(bx, bz, y), ...P(bx + Math.cos(v) * hw, bz + Math.sin(v) * hw, y), ...P(bx + Math.cos(u) * hw, bz + Math.sin(u) * hw, y)); c.push(...col, ...col, ...col); }
+      if (kind === 0 && !cell.grey) { const m = rgb('#e9e6da'), h = 0.08; for (let s = Math.ceil((run + a) / 9) * 9 - run; s + 3 < b; s += 9) { const x0 = ax + ux * s, z0 = az + uz * s, x1 = x0 + ux * 3, z1 = z0 + uz * 3, ex = -uz * h, ez = ux * h; marks.push([P(x0 + ex, z0 + ez, 0.15), P(x1 + ex, z1 + ez, 0.15), P(x1 - ex, z1 - ez, 0.15), P(x0 - ex, z0 - ez, 0.15), m]); } }
       run += len;
     }
   }
+  for (const m of marks) quad(...m);
   if (!p.length) return null;
   const g = new THREE.BufferGeometry(), n = new Float32Array(p.length); for (let i = 1; i < n.length; i += 3) n[i] = 1;
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(p), 3)); g.setAttribute('normal', new THREE.BufferAttribute(n, 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(c), 3));
-  const m = new THREE.Mesh(g, mat); m.receiveShadow = true; return m;
+  const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.renderOrder = 1; return m;
 }
