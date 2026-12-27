@@ -259,3 +259,5 @@ renderer.setAnimationLoop(now => {
 });
 // For the screenshot test
 window.__gd = { get ready() { return (mode === 'globe' && !location.hash) || (live.size > 8 && !busy.size); }, get info() { return { mode, cells: live.size, coloured: [...live.values()].filter(c => !c.cell.grey).length, failed: [...failed], calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, setWalk, setDusk, touch };
+
+// x
