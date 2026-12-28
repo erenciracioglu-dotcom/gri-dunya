@@ -25,6 +25,8 @@ Harita sahibinin iş listesi. Artan kota olduğunda "haydi Çanakkale'yi ekle" y
 - [x] Bina düzeltme: haritayı `Gri Dunya.bat` ile aç, binaya tıkla, kat/çatı/duvar/dükkân seç; kendisi kaydeder. Sonra "yayınla" de
 - [x] Karabiga: çatı renkleri, bahçeler ve ağaçlar uydu ölçümünden; kat sayıları hâlâ tahmin, Eren düzeltecek
 - [ ] Aynı uydu ölçümünü (çatı rengi, bahçe, ağaç) diğer yerlere uygula: `.cache/roofs.py`, `green.py`, `kb-roofs.mjs`
+- [x] Giriş ekranı: şehirler akordeon düğme (`src/cities.js`). Yeni bir yer ekleyince iline yazılmalı; yazılmazsa "Diğer yerler" altında çıkar
+- [ ] Gebze ve Karamürsel merkezleri (bitince `HIDDEN` listesinden çıkar)
 - [ ] Diğer köprü ve viyadükler: şu an yol zemini izliyor
 - [ ] Bursa: Ulu Cami, Yeşil Türbe, Tophane saat kulesi elle
 - [ ] İznik: surlar ve Ayasofya elle

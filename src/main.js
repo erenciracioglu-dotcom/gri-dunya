@@ -7,6 +7,7 @@ import { moveWater, skyColours } from './water.js';
 import { makeCar } from './car.js';
 import { T, lang, setLang } from './text.js';
 import { canEdit, panel, mark } from './edit.js';
+import { CITIES, HIDDEN } from './cities.js';
 
 const REPO = 'https://github.com/erenciracioglu-dotcom/gri-dunya';
 const $ = id => document.getElementById(id);
@@ -389,6 +390,31 @@ function redraw(id, info, i) {
 }
 function card(title, lines, extra = []) { const c = $('card'); if (canEdit) mark(scene, null); c.replaceChildren(el('h2', '', title), ...lines.map(l => el('p', '', l)), ...extra); c.hidden = false; }
 
+/* ---------- Opening screen: cities that unfold ---------- */
+// With a mouse a city opens when pointed at, and stays open until the pointer has left the menu: nothing above the pointer
+// ever closes, so the button under it never jumps away. Touch and keyboard open one city at a time.
+let foldLater = 0;
+function cityMenu() {
+  const left = new Set(places.filter(p => !HIDDEN.includes(p.name))), take = name => { const p = [...left].find(p => p.name === name); if (p) left.delete(p); return p; };
+  const groups = CITIES.map(c => {
+    const centre = c.centre && take(c.centre), own = c.places.map(take).filter(Boolean);
+    return { name: c.name, items: [...(c.sights || []).map(s => ({ name: s[lang], sight: true, to: s.at })), ...(centre ? [{ name: `${c.name} ${T.centre}`, to: [centre.lat, centre.lon] }] : []), ...own.map(p => ({ name: p.name, to: [p.lat, p.lon] }))] };
+  });
+  if (left.size) groups.push({ name: T.others, items: [...left].map(p => ({ name: p.name, title: p.by.join(', '), to: [p.lat, p.lon] })) });
+  const box = $('cities'), open = (g, on) => { g.classList.toggle('open', on); g.firstChild.setAttribute('aria-expanded', on); g.lastChild.inert = !on; };
+  box.replaceChildren(...groups.filter(g => g.items.length).map((g, i) => {
+    const d = el('div', 'city'), head = el('button', 'solid'), fold = el('div', 'fold'), row = el('div'); head.type = 'button'; fold.id = 'city' + i; head.setAttribute('aria-controls', fold.id); head.append(el('b', '', g.name), el('span', '', T.spots(g.items.length)));
+    for (const p of g.items) { const b = el('button', p.sight ? 'sight' : '', p.name); b.type = 'button'; if (p.title) b.title = p.title; const [lat, lon, dist, dir, tilt] = p.to; b.onclick = () => go(lat, lon, dist ? { dist, dir, tilt } : {}); row.append(b); }
+    fold.append(row); d.append(head, fold); let soon = 0, kind = '';
+    head.onpointerdown = e => { kind = e.pointerType; };
+    head.onclick = () => { const on = kind === 'mouse' || !d.classList.contains('open'); kind = ''; clearTimeout(soon); for (const o of box.children) if (o !== d && on) open(o, false); open(d, on); };
+    head.onpointerenter = e => { if (e.pointerType === 'mouse') soon = setTimeout(() => { open(d, true); box.last = d; }, 90); }; head.onpointerleave = () => clearTimeout(soon);
+    open(d, false); return d;
+  }));
+  box.onpointerenter = () => clearTimeout(foldLater);
+  box.onpointerleave = e => { if (e.pointerType === 'mouse') foldLater = setTimeout(() => { for (const o of box.children) if (o !== box.last) open(o, false); }, 500); };
+}
+
 /* ---------- Plate, places, contribute ---------- */
 let plateKey = '';
 function plate(cx, cy) {
@@ -408,7 +434,7 @@ $('copy').onclick = async () => { await navigator.clipboard.writeText($('ask').t
 function draw() {
   document.documentElement.lang = lang; for (const e of document.querySelectorAll('[data-t]')) e.textContent = T[e.dataset.t]; for (const e of document.querySelectorAll('[data-l]')) { e.setAttribute('aria-label', T[e.dataset.l]); e.title = T[e.dataset.l]; }
   $('q').placeholder = T.search; $('hint').textContent = T.hints[move]; for (const b of $('modes').children) b.textContent = T.moves[b.dataset.m]; $('count').textContent = T.count(nf(places.length), nf(Object.keys(index.cells).length), nf(places.reduce((s, p) => s + p.buildings, 0)));
-  $('list').replaceChildren(...places.map(p => { const b = el('button'); b.append(el('strong', '', p.name), el('span', '', `${p.by.join(', ')} · ${nf(p.buildings)} ${T.buildings}`)); b.onclick = () => { $('list').parentElement.removeAttribute('open'); go(p.lat, p.lon); }; const li = el('li'); li.append(b); return li; }));
+  cityMenu(); $('list').replaceChildren(...places.map(p => { const b = el('button'); b.append(el('strong', '', p.name), el('span', '', `${p.by.join(', ')} · ${nf(p.buildings)} ${T.buildings}`)); b.onclick = () => { $('list').parentElement.removeAttribute('open'); go(p.lat, p.lon); }; const li = el('li'); li.append(b); return li; }));
   $('lang').textContent = lang === 'tr' ? 'EN' : 'TR'; plateKey = '';
 }
 $('lang').onclick = () => { setLang(lang === 'tr' ? 'en' : 'tr'); draw(); stream(); };
